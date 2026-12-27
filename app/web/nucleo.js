@@ -68,6 +68,7 @@ function httpPeloServidor() {
     }
   };
 }
+var SEM_ACESSO = 'O servidor não deixou o app entrar. No Apps Script: Implantar → Gerenciar implantações → editar (lápis) → Versão: Nova versão, Executar como: Eu, Quem pode acessar: Qualquer pessoa → Implantar. Use o link que termina em /exec.';
 async function post(req, ms) {
   var ctrl = new AbortController();
   var timer = setTimeout(function () { ctrl.abort(); }, ms || 90000);
@@ -76,12 +77,14 @@ async function post(req, ms) {
     var txt = await r.text();
     var j;
     try { j = JSON.parse(txt); } catch (e) {
-      throw new Error(r.status === 200 ? 'O endereço não respondeu como o Life. Confira se é o link do web app (termina em /exec) publicado para "Qualquer pessoa".' : 'Servidor respondeu ' + r.status + '.');
+      throw new Error(r.status === 401 || r.status === 403 ? SEM_ACESSO : r.status === 200 ? 'O endereço não respondeu como o Life. Confira se é o link do web app (termina em /exec) publicado para "Qualquer pessoa".' : 'Servidor respondeu ' + r.status + '.');
     }
     if (j.auth && req.token) desconectado();
     return j;
   } catch (e) {
     if (e && e.name === 'AbortError') throw new Error('O servidor demorou demais para responder.');
+    // fetch sem resposta legível: sem internet, ou o Google pediu login (implantação não está em "Qualquer pessoa")
+    if (e instanceof TypeError) throw new Error(online() ? SEM_ACESSO : 'Sem internet.');
     throw e;
   } finally { clearTimeout(timer); }
 }

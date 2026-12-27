@@ -506,6 +506,19 @@ document.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); abrirPaleta(); }
   if (e.key === 'Escape') { const m = document.querySelector('.modal-bg'); if (m) m.remove(); }
 });
+/* Teclado virtual no celular: se ele cobrir a tela sem encolher a página, sobe o modal
+   (--teclado) e rola o campo em foco para a parte visível. */
+(function () {
+  const vv = window.visualViewport;
+  const ajusta = () => { const t = vv ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0; document.documentElement.style.setProperty('--teclado', (t > 60 ? t : 0) + 'px'); };
+  if (vv) { vv.addEventListener('resize', ajusta); vv.addEventListener('scroll', ajusta); }
+  document.addEventListener('focusin', e => {
+    const c = e.target;
+    if (!c || !c.matches || !c.matches('input, textarea, select, [contenteditable]')) return;
+    if (!matchMedia('(pointer: coarse)').matches) return;
+    setTimeout(() => { ajusta(); try { c.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (err) { c.scrollIntoView(); } }, 320);
+  });
+})();
 async function lancarTexto(texto) {
   if (!texto) return;
   const r = await run('cmd.executar', { texto });

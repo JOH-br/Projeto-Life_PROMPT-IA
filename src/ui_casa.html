@@ -176,8 +176,8 @@ function desenhaMapa() {
   const svg = $('#mapa');
   if (!svg) return;
   const ls = CASA.locais;
-  const W = Math.max(24, ...ls.map(l => U_n(l.X) + U_n(l.L) + (S.mapaEditar ? 4 : 1)));
-  const H = Math.max(14, ...ls.map(l => U_n(l.Y) + U_n(l.A) + (S.mapaEditar ? 3 : 1)));
+  const W = mapaArr ? mapaArr.vb[0] / MAPA_U : Math.max(24, ...ls.map(l => U_n(l.X) + U_n(l.L) + (S.mapaEditar ? 4 : 1)));
+  const H = mapaArr ? mapaArr.vb[1] / MAPA_U : Math.max(14, ...ls.map(l => U_n(l.Y) + U_n(l.A) + (S.mapaEditar ? 3 : 1)));
   svg.setAttribute('viewBox', `0 0 ${W * MAPA_U} ${H * MAPA_U}`);
   let grade = '';
   if (S.mapaEditar) { for (let x = 0; x <= W; x++) grade += `<line x1="${x * MAPA_U}" y1="0" x2="${x * MAPA_U}" y2="${H * MAPA_U}"/>`; for (let y = 0; y <= H; y++) grade += `<line x1="0" y1="${y * MAPA_U}" x2="${W * MAPA_U}" y2="${y * MAPA_U}"/>`; }
@@ -193,43 +193,53 @@ function desenhaMapa() {
       ${l.qtd ? `<circle cx="${x + w - 8}" cy="${y + 8}" r="9" fill="var(--brand)"/><text x="${x + w - 8}" y="${y + 12}" text-anchor="middle" style="fill:#fff;font-size:10px;font-weight:700">${l.qtd}</text>` : ''}${alca}</g>`;
   };
   svg.innerHTML = `<g class="grade">${grade}</g>` + ls.filter(l => l.Tipo === 'comodo').map(forma).join('') + ls.filter(l => l.Tipo === 'movel').map(forma).join('');
-  ligaMapa(svg, W, H);
+  ligaMapa(svg);
 }
 const U_n = v => Number(v) || 0;
-function ligaMapa(svg, W, H) {
-  let arr = null, ultimoToque = { id: null, t: 0 };
-  const ponto = e => { const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; const q = p.matrixTransform(svg.getScreenCTM().inverse()); return { x: q.x / MAPA_U, y: q.y / MAPA_U }; };
+/** Arrasto do mapa 2D. O estado fica fora do SVG: o mapa é redesenhado a cada passo
+ *  do arrasto (innerHTML), então ele não pode morar num closure religado a cada desenho. */
+let mapaArr = null, mapaToque = { id: null, t: 0 };
+function ligaMapa(svg) {
+  if (svg.dataset.ligado) return;
+  svg.dataset.ligado = '1';
   svg.onpointerdown = e => {
     const g = e.target.closest('g[data-id]');
     if (!g) return;
     const l = CASA.locais.find(x => x.ID === g.dataset.id);
+    if (!l) return;
     if (!S.mapaEditar) { S.casaSel = l.ID; desenhaMapa(); painelLocal(l.ID); return; }
     const agora = Date.now();
-    if (ultimoToque.id === l.ID && agora - ultimoToque.t < 400) { ultimoToque = { id: null, t: 0 }; return editarLocal(l.ID); }
-    ultimoToque = { id: l.ID, t: agora };
-    const p = ponto(e);
+    if (mapaToque.id === l.ID && agora - mapaToque.t < 400) { mapaToque = { id: null, t: 0 }; return editarLocal(l.ID); }
+    mapaToque = { id: l.ID, t: agora };
+    const vb = svg.viewBox.baseVal, r = svg.getBoundingClientRect();
+    // pixels de tela por bloco, medidos no início (o viewBox fica congelado até soltar)
+    const pxBloco = Math.min(r.width / vb.width, r.height / vb.height) * MAPA_U || 1;
     const filhos = l.Tipo === 'comodo' ? CASA.locais.filter(x => x.Pai === l.ID).map(x => ({ l: x, X: U_n(x.X), Y: U_n(x.Y) })) : [];
-    arr = { l, modo: e.target.hasAttribute('data-alca') ? 'tam' : 'mover', p0: p, X: U_n(l.X), Y: U_n(l.Y), L: U_n(l.L), A: U_n(l.A), filhos, mexeu: false };
-    svg.setPointerCapture(e.pointerId);
+    mapaArr = { l, modo: e.target.hasAttribute('data-alca') ? 'tam' : 'mover', cx: e.clientX, cy: e.clientY, pxBloco, vb: [vb.width, vb.height],
+      X: U_n(l.X), Y: U_n(l.Y), L: U_n(l.L), A: U_n(l.A), filhos, mexeu: false, id: e.pointerId };
+    try { svg.setPointerCapture(e.pointerId); } catch (err) { /* sem captura: segue pelo move/up do próprio svg */ }
     e.preventDefault();
   };
   svg.onpointermove = e => {
-    if (!arr) return;
-    const p = ponto(e), dx = Math.round(p.x - arr.p0.x), dy = Math.round(p.y - arr.p0.y);
-    if (!dx && !dy && !arr.mexeu) return;
-    arr.mexeu = true;
-    if (arr.modo === 'tam') { arr.l.L = Math.max(1, arr.L + dx); arr.l.A = Math.max(1, arr.A + dy); }
+    const a = mapaArr;
+    if (!a || e.pointerId !== a.id) return;
+    e.preventDefault();
+    const dx = Math.round((e.clientX - a.cx) / a.pxBloco), dy = Math.round((e.clientY - a.cy) / a.pxBloco);
+    if (!dx && !dy && !a.mexeu) return;
+    a.mexeu = true;
+    if (a.modo === 'tam') { a.l.L = Math.max(1, a.L + dx); a.l.A = Math.max(1, a.A + dy); }
     else {
-      arr.l.X = Math.max(0, arr.X + dx); arr.l.Y = Math.max(0, arr.Y + dy);
-      const mx = arr.l.X - arr.X, my = arr.l.Y - arr.Y;
-      arr.filhos.forEach(f => { f.l.X = f.X + mx; f.l.Y = f.Y + my; });
+      a.l.X = Math.max(0, a.X + dx); a.l.Y = Math.max(0, a.Y + dy);
+      const mx = a.l.X - a.X, my = a.l.Y - a.Y;
+      a.filhos.forEach(f => { f.l.X = f.X + mx; f.l.Y = f.Y + my; });
     }
     desenhaMapaRapido();
   };
-  svg.onpointerup = async () => {
-    if (!arr) return;
-    const a = arr; arr = null;
-    if (!a.mexeu) return;
+  svg.onpointerup = svg.onpointercancel = async e => {
+    const a = mapaArr;
+    if (!a || e.pointerId !== a.id) return;
+    mapaArr = null;
+    if (!a.mexeu) { desenhaMapa(); return; }
     const mudou = [a.l].concat(a.filhos.map(f => f.l));
     if (a.l.Tipo === 'movel') {
       // novo cômodo: o que contém o centro do móvel
@@ -237,9 +247,9 @@ function ligaMapa(svg, W, H) {
       const c = CASA.locais.find(x => x.Tipo === 'comodo' && cx >= U_n(x.X) && cx <= U_n(x.X) + U_n(x.L) && cy >= U_n(x.Y) && cy <= U_n(x.Y) + U_n(x.A));
       a.l.Pai = c ? c.ID : '';
     }
-    try { await call('casa.locais.mover', { locais: mudou.map(l => ({ ID: l.ID, X: l.X, Y: l.Y, L: l.L, A: l.A, Pai: l.Tipo === 'movel' ? l.Pai : undefined })) }); limparCache(); }
-    catch (e) { toast(e.message, true); }
     desenhaMapa();
+    try { await call('casa.locais.mover', { locais: mudou.map(l => ({ ID: l.ID, X: l.X, Y: l.Y, L: l.L, A: l.A, Pai: l.Tipo === 'movel' ? l.Pai : undefined })) }); limparCache(); }
+    catch (err) { toast(err.message, true); }
   };
 }
 let mapaQuadro = 0;

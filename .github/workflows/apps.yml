@@ -82,6 +82,15 @@ jobs:
         run: npm install --no-audit --no-fund
       - working-directory: app
         run: npx tauri android init --ci
+      - name: Barras do sistema e teclado (MainActivity própria)
+        run: |
+          ALVO=$(find app/src-tauri/gen/android/app/src/main -name MainActivity.kt | head -1)
+          if [ -z "$ALVO" ]; then echo "::error::MainActivity.kt não gerada"; exit 1; fi
+          echo "--- gerada ($ALVO) ---"; cat "$ALVO"
+          cp app/android/MainActivity.kt "$ALVO"
+          MAN=app/src-tauri/gen/android/app/src/main/AndroidManifest.xml
+          grep -q windowSoftInputMode "$MAN" || sed -i 's|android:name=".MainActivity"|android:name=".MainActivity"\n            android:windowSoftInputMode="adjustResize"|' "$MAN"
+          echo "--- manifest ---"; cat "$MAN"
       - working-directory: app
         run: npx tauri icon icone/icone.png
       - working-directory: app
