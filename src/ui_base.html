@@ -37,7 +37,7 @@ try { const v = localStorage.getItem('life-view'); if (v) S.view = v; } catch (e
  * Leituras: a tela já visitada abre na hora com o que está guardado e, se o dado tiver mais de 30 s,
  * pergunta ao servidor em segundo plano — se mudou, redesenha (nunca com modal aberto ou campo em edição).
  * Gravações: limpam o cache e, logo depois, pré-carregam de novo as telas principais. */
-const LEITURAS = new Set(['estudos', 'estudos.cartoes', 'estudos.plano', 'painel', 'config', 'saldo.atual', 'contas.listar', 'receitas.listar', 'gastos.listar', 'salario.calcular', 'beneficios',
+const LEITURAS = new Set(['bancos', 'estudos', 'estudos.cartoes', 'estudos.plano', 'painel', 'config', 'saldo.atual', 'contas.listar', 'receitas.listar', 'gastos.listar', 'salario.calcular', 'beneficios',
   'inv.carteira', 'mkt.buscar', 'mkt.analisar', 'mkt.macro', 'mkt.watch.listar', 'mkt.eventos', 'mkt.alertas', 'rotina.status',
   'planos.capacidade', 'planos.simular', 'planos.listar', 'ideias.listar', 'metas.listar', 'habitos.listar', 'saude.listar',
   'docs.listar', 'notas.listar', 'agenda', 'itens.listar', 'dividas.listar', 'quadro', 'projetos.listar',

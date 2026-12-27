@@ -175,7 +175,8 @@ function novoCartao(id) {
     { name: 'Nome', label: 'Nome', value: c.Nome, ph: 'Ex.: Cartão do banco X' },
     { name: 'Fechamento', label: 'Dia do fechamento', type: 'number', value: c.Fechamento || '', help: 'Compra feita a partir desse dia cai na fatura seguinte.' },
     { name: 'Vencimento', label: 'Dia do vencimento', type: 'number', value: c.Vencimento || '' },
-    { name: 'Limite', label: 'Limite (opcional)', type: 'money', value: c.Limite ? brlInput(c.Limite) : '' }
+    { name: 'Limite', label: 'Limite (opcional)', type: 'money', value: c.Limite ? brlInput(c.Limite) : '' },
+    { name: 'Final', label: 'Últimos 4 números (opcional)', value: c.Final || '', ph: '1234', help: 'Para reconhecer as compras que chegam pela notificação ou e-mail do banco.' }
   ], async fd => { await run('cartoes.salvar', Object.assign({ ID: c.ID }, fd), 'Cartão salvo'); render(); });
 }
 

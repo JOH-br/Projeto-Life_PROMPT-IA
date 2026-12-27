@@ -82,14 +82,17 @@ jobs:
         run: npm install --no-audit --no-fund
       - working-directory: app
         run: npx tauri android init --ci
-      - name: Barras do sistema e teclado (MainActivity própria)
+      - name: Barras do sistema, teclado e avisos do banco (MainActivity própria + leitor de notificações)
         run: |
           ALVO=$(find app/src-tauri/gen/android/app/src/main -name MainActivity.kt | head -1)
           if [ -z "$ALVO" ]; then echo "::error::MainActivity.kt não gerada"; exit 1; fi
           echo "--- gerada ($ALVO) ---"; cat "$ALVO"
           cp app/android/MainActivity.kt "$ALVO"
+          cp app/android/NotificacoesBanco.kt "$(dirname "$ALVO")/"
           MAN=app/src-tauri/gen/android/app/src/main/AndroidManifest.xml
           grep -q windowSoftInputMode "$MAN" || sed -i 's|android:name=".MainActivity"|android:name=".MainActivity"\n            android:windowSoftInputMode="adjustResize"|' "$MAN"
+          grep -q NotificacoesBanco "$MAN" || sed -i 's|</application>|    <service android:name=".NotificacoesBanco" android:label="Life · avisos do banco" android:exported="true" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">\n            <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>\n        </service>\n    </application>|' "$MAN"
+          grep -q NotificacoesBanco "$MAN" || { echo "::error::serviço de notificações não entrou no manifest"; exit 1; }
           echo "--- manifest ---"; cat "$MAN"
       - working-directory: app
         run: npx tauri icon icone/icone.png

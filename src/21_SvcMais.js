@@ -332,6 +332,9 @@ Object.assign(Svc, {
     Db.all('DOC_Itens').map(d => Vida.documento(d, Db.today())).filter(d => d.status === 'vence logo' && (d.dias === U.num(d.AvisoDias || 30) || d.dias === 7 || d.dias === 1))
       .forEach(d => Svc.alertar('DOC', 'atencao', d.Nome + ' vence em ' + d.dias + ' dia(s)', 'Validade ' + d.Validade.split('-').reverse().join('/') + '.'));
     try { out.casa = Svc.listaCasa(); } catch (e) { out.casa = { erro: e.message }; }
+    // e-mails do banco e do Moodle, pasta de extratos (só no servidor)
+    if (typeof GmailLife !== 'undefined' && (Db.cfg('gmailBancos', false) || Db.cfg('gmailMoodle', false))) { try { out.gmail = GmailLife.ler(); } catch (e) { out.gmail = { erro: e.message }; } }
+    if (typeof PastaExtratos !== 'undefined' && Db.cfg('pastaExtratos', false)) { try { out.pasta = PastaExtratos.processar(); } catch (e) { out.pasta = { erro: e.message }; } }
     if (Db.cfg('moodleIcal', '')) { try { out.moodle = Svc.moodleSincronizar(); } catch (e) { out.moodle = { erro: e.message }; } }
     Db.setCfg('rotinaUltima', out);
     return out;

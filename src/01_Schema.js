@@ -15,7 +15,9 @@ const SCHEMA = {
   FIN_Receitas: 'ID:t Descricao:t Tipo:t Previsto:n Recebido:n Data:d Competencia:t Origem:t RecebidoEm:t CriadoEm:t',
   FIN_Gastos: 'ID:t Data:d Descricao:t Categoria:t Valor:n Forma:t CriadoEm:t CartaoID:t Parcelas:n Ref:t',
   // cartões de crédito: a compra no cartão (FIN_Gastos.CartaoID) entra na fatura, que vira uma conta (RecorrenciaID 'cc:'+ID)
-  FIN_Cartoes: 'ID:t Nome:t Fechamento:n Vencimento:n Limite:n Categoria:t Ativo:b CriadoEm:t',
+  FIN_Cartoes: 'ID:t Nome:t Fechamento:n Vencimento:n Limite:n Categoria:t Ativo:b CriadoEm:t Final:t',
+  // avisos do banco (notificação do celular, e-mail) esperando conferência; Ref = chave da mensagem (também nos lançamentos)
+  BANCO_Entrada: 'ID:t Origem:t App:t Tipo:t Valor:n Data:d Hora:t Descricao:t Estabelecimento:t Cartao:t Credito:b Texto:t Status:t Sugestao:t Ref:t CriadoEm:t',
   // dívidas a negociar: valor original, com juros, proposta à vista e parcelada
   FIN_Dividas: 'ID:t Credor:t Inicio:d ValorOriginal:n ValorAtual:n VistaValor:n Entrada:n Parcelas:n ValorParcela:n Status:t Obs:t AtualizadoEm:t CriadoEm:t',
   // empréstimos, financiamentos e consórcios em andamento; Amortizacoes = JSON [{id, comp, valor, modo, tipo, data, contaId}]
@@ -120,7 +122,7 @@ const CATEGORIAS_PADRAO = [
  */
 const MODULOS = [
   { id: 'financeiro', nome: 'Financeiro', icone: '💰', status: 'ativo',
-    resumo: 'Contas a pagar, pagamentos parciais e adiantados, receitas, gastos do dia a dia, saldo projetado, extrato do banco (OFX/CSV), cartões por fatura (com parcelas), orçamento por categoria com alerta, dívidas com análise das propostas e crédito (empréstimos, financiamentos e consórcios com amortização).',
+    resumo: 'Contas a pagar, pagamentos parciais e adiantados, receitas, gastos do dia a dia, saldo projetado, extrato do banco (OFX/CSV, também sozinho por uma pasta do Drive), avisos do banco por notificação do celular e e-mail para conferir e lançar com um toque (sem repetir o que veio do extrato), cartões por fatura (com parcelas), orçamento por categoria com alerta, dívidas com análise das propostas e crédito (empréstimos, financiamentos e consórcios com amortização).',
     proximos: [] },
   { id: 'salario', nome: 'Salário, FGTS, férias e 13º', icone: '⏱️', status: 'ativo',
     resumo: 'Salário pelo ponto (regras da sua planilha), espelho de ponto em PDF/CSV, simulador de horas extras (com DSR, INSS e IR), banco de horas, FGTS acumulado, 13º, férias e simulação de rescisão.',

@@ -2,6 +2,7 @@ package com.life.pessoal
 
 import android.os.Bundle
 import android.view.View
+import android.webkit.WebView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -10,6 +11,7 @@ import androidx.core.view.WindowInsetsCompat
 // A gerada desenha de ponta a ponta: o app ficava embaixo da barra de status e o teclado
 // virtual cobria os campos. Aqui o conteúdo ganha margem das barras do sistema, do recorte
 // da câmera e do teclado — a página encolhe quando o teclado abre.
+// Também liga window.LifeAndroid (NotificacoesBanco.kt): os avisos do banco que chegaram por notificação.
 class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -22,5 +24,10 @@ class MainActivity : TauriActivity() {
       v.setPadding(m.left, m.top, m.right, m.bottom)
       WindowInsetsCompat.CONSUMED
     }
+  }
+
+  override fun onWebViewCreate(webView: WebView) {
+    super.onWebViewCreate(webView)
+    webView.addJavascriptInterface(PonteLife(this), "LifeAndroid")
   }
 }

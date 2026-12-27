@@ -1,0 +1,125 @@
+<script>
+/* ─────────────── Do banco: avisos para conferir (só leitura, sem custo) ───────────────
+   Notificação do celular (app Android), e-mail (Gmail, no servidor) e pasta de extratos no Drive.
+   Cada aviso vira gasto, compra no cartão, conta paga ou receita com um toque; o repetido fica de lado. */
+let BANCO = null;
+const BANCO_ORIGEM = { notificacao: ['phone', 'notificação'], email: ['mail', 'e-mail'] };
+const BANCO_STATUS = { lancado: ['ok', 'lançado'], ignorado: ['', 'ignorado'], duplicado: ['aviso', 'repetido'] };
+
+async function vBanco() {
+  const body = $('#fin-body');
+  BANCO = await call('bancos');
+  const b = BANCO;
+  // e-mail lido há mais de 1 h: lê de novo em segundo plano (só no servidor)
+  const ult = b.gmail && b.gmail.em ? new Date(String(b.gmail.em).replace(' ', 'T')) : null;
+  if (b.cfg.gmailBancos && (!ult || Date.now() - ult.getTime() > 3600e3) && !vBanco.lendo) {
+    vBanco.lendo = true;
+    call('bancos.gmail').then(r => { if (r && r.bancos && r.bancos.novas && S.view === 'financeiro' && S.finTab === 'banco') vBanco(); }).catch(() => {}).finally(() => { vBanco.lendo = false; });
+  }
+  body.innerHTML = `<div class="row between wrap"><h2 style="margin:0">Para conferir${b.pendentes.length ? ` <span class="chip dica">${b.pendentes.length}</span>` : ''}</h2>
+      ${b.pendentes.length > 1 ? `<button class="btn pri sm" onclick="bancoLancar()">${ic('check')}Lançar todos</button>` : ''}</div>
+    <p class="muted small" style="margin:4px 0 10px">Avisos de compra, Pix e transferência que chegaram por notificação ou e-mail. Confira o que é, ajuste se quiser e lance.</p>
+    <div class="list" id="banco-lista">${b.pendentes.length ? b.pendentes.map(bancoLinha).join('') : `<div class="empty">${ic('bank', 'lg')}<span>Nada para conferir. Ligue uma das fontes abaixo.</span></div>`}</div>
+    <div class="grid g2" style="margin-top:16px">${bancoFontes(b)}</div>
+    ${b.recentes.length ? `<details style="margin-top:14px"><summary><b>Já tratados (${b.recentes.length})</b></summary><div class="list" style="margin-top:8px">${b.recentes.map(e => { const s = BANCO_STATUS[e.Status] || ['', e.Status]; return `<div class="item"><span class="num small">${dBr(e.Data)}</span><div class="grow"><div class="row wrap"><span>${esc(e.Descricao)}</span><span class="chip ${s[0]}">${s[1]}</span></div>${e.Sugestao ? `<div class="muted tiny">${esc(e.Sugestao)}</div>` : ''}</div><span class="num ${e.Valor < 0 ? 'neg' : 'pos'}">${brl(e.Valor)}</span>${e.Status !== 'lancado' ? `<button class="btn sm ghost" onclick="bancoReabrir('${e.ID}')" title="conferir de novo">${ic('refresh')}</button>` : ''}<button class="btn sm ghost danger" onclick="excluir('bancos.excluir','${e.ID}','Apagar o aviso? (o lançamento, se houver, continua)')" aria-label="apagar">${ic('trash')}</button></div>`; }).join('')}</div></details>` : ''}`;
+  body.querySelectorAll('.banco-item').forEach(el => {
+    const sel = el.querySelector('[data-acao]');
+    const mostra = () => el.querySelectorAll('[data-quando]').forEach(x => { x.hidden = x.dataset.quando.split(' ').indexOf(sel.value) < 0; });
+    sel.onchange = mostra; mostra();
+  });
+}
+function bancoLinha(e) {
+  const b = BANCO, sai = e.Valor < 0;
+  const ops = sai ? [['gasto', 'Gasto'], b.cartoes.length ? ['cartao', 'Compra no cartão'] : null, b.contas.length ? ['pagar', 'Pagou uma conta'] : null, ['ignorar', 'Ignorar']]
+    : [['receita', 'Receita'], e.receitaId ? ['receber', 'Receita prevista: ' + e.receitaNome] : null, ['ignorar', 'Ignorar']];
+  const o = BANCO_ORIGEM[e.Origem] || ['bell', e.Origem];
+  return `<div class="item banco-item" data-id="${e.ID}" style="flex-wrap:wrap">
+    <div class="grow" style="min-width:220px"><div class="row wrap" style="gap:6px"><span class="chip" title="${esc(o[1])}${e.App ? ' · ' + esc(e.App) : ''}">${ic(o[0])}${dBr(e.Data)}${e.Hora ? ' ' + esc(e.Hora) : ''}</span>${e.Cartao ? `<span class="chip">${ic('card')}final ${esc(e.Cartao)}</span>` : ''}<span class="num ${sai ? 'neg' : 'pos'}" style="font-weight:700">${brl(e.Valor)}</span></div>
+      <input class="inp" data-desc value="${esc(e.Descricao)}" aria-label="descrição" style="margin-top:6px">
+      <details class="tiny muted" style="margin-top:4px"><summary>texto do aviso</summary>${esc(e.Texto)}</details></div>
+    <div class="banco-acoes"><select class="inp" data-acao aria-label="o que é">${ops.filter(Boolean).map(([v, n]) => `<option value="${v}" ${v === e.acao ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+      <select class="inp" data-cat data-quando="gasto cartao receita" aria-label="categoria">${bancoCategorias(sai, e.categoria)}</select>
+      <select class="inp" data-cartao data-quando="cartao" aria-label="cartão">${b.cartoes.map(c => `<option value="${c.ID}" ${c.ID === e.cartaoId ? 'selected' : ''}>${esc(c.Nome)}${c.Final ? ' · ' + esc(c.Final) : ''}</option>`).join('')}</select>
+      <select class="inp" data-conta data-quando="pagar" aria-label="conta">${b.contas.map(c => `<option value="${c.ID}" ${c.ID === e.contaId ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')}</select>
+      <div class="row" style="gap:4px;justify-content:flex-end"><button class="btn sm pri" onclick="bancoLancar('${e.ID}')">${ic('check')}Lançar</button><button class="btn sm ghost" onclick="bancoIgnorar('${e.ID}')" aria-label="ignorar">${ic('x')}</button></div></div>
+  </div>`;
+}
+function bancoCategorias(sai, atual) {
+  const cats = sai ? (S.categorias && S.categorias.length ? S.categorias : ['Outros']) : ['Extra', 'Salário', 'Reembolso', 'Venda', 'Presente', 'Outros'];
+  const lista = cats.indexOf(atual) >= 0 || !atual ? cats : [atual].concat(cats);
+  return lista.map(c => `<option ${c === atual ? 'selected' : ''}>${esc(c)}</option>`).join('');
+}
+function bancoItem(el) {
+  const acao = el.querySelector('[data-acao]').value;
+  return { ID: el.dataset.id, acao, descricao: el.querySelector('[data-desc]').value.trim(), categoria: el.querySelector('[data-cat]').value,
+    cartaoId: acao === 'cartao' ? (el.querySelector('[data-cartao]') || {}).value : '', contaId: acao === 'pagar' ? (el.querySelector('[data-conta]') || {}).value : '',
+    receitaId: acao === 'receber' ? (BANCO.pendentes.find(p => p.ID === el.dataset.id) || {}).receitaId : '' };
+}
+async function bancoLancar(id) {
+  const els = [...document.querySelectorAll('.banco-item')].filter(el => !id || el.dataset.id === id);
+  if (!els.length) return;
+  const r = await run('bancos.lancar', { itens: els.map(bancoItem) });
+  if (window.Som) Som.tocar('concluir');
+  toast(r.lancados ? r.lancados + ' lançado(s)' + (r.ignorados ? ' · ' + r.ignorados + ' ignorado(s)' : '') : r.ignorados + ' ignorado(s)');
+  limparCache(); render();
+}
+async function bancoIgnorar(id) { await run('bancos.lancar', { itens: [{ ID: id, acao: 'ignorar' }] }); limparCache(); render(); }
+async function bancoReabrir(id) { await run('bancos.reabrir', { ID: id }); limparCache(); render(); }
+
+function bancoFontes(b) {
+  const and = window.LifeAndroid;
+  let ok = false;
+  try { ok = !!(and && and.permitido()); } catch (e) { ok = false; }
+  const g = b.gmail, p = b.pasta;
+  const quando = s => (s ? String(s).slice(8, 10) + '/' + String(s).slice(5, 7) + ' ' + String(s).slice(11, 16) : '');
+  const chave = (k, v, txt) => `<label class="row" style="gap:8px;cursor:pointer"><input type="checkbox" ${v ? 'checked' : ''} onchange="bancoCfg('${k}', this.checked)" style="width:20px;height:20px"><span>${txt}</span></label>`;
+  return `<div class="card banco-fonte"><h3>${ic('phone')}Notificações do celular</h3>
+      ${and ? (ok ? '<p class="small"><span class="chip ok">ligado</span> Os avisos dos apps de banco chegam aqui quando você abre o Life.</p>'
+        : `<p class="small">Permita que o Life leia as notificações dos apps de banco (só os de banco; conversas nunca).</p><button class="btn sm pri" onclick="LifeAndroid.abrirPermissao()">Permitir acesso às notificações</button>`)
+        : '<p class="small muted">Funciona no app do Android (instale o APK mais novo). Depois é só permitir o acesso às notificações.</p>'}</div>
+    <div class="card banco-fonte"><h3>${ic('mail')}E-mails do banco (Gmail)</h3>
+      ${chave('gmailBancos', b.cfg.gmailBancos, 'Ler os e-mails de compra, Pix e transferência')}
+      ${chave('gmailMoodle', b.cfg.gmailMoodle, 'Ler também os e-mails de nota do Moodle (vão para Estudos)')}
+      <div class="row wrap" style="margin-top:8px"><button class="btn sm" onclick="bancoGmail()" ${b.cfg.gmailBancos || b.cfg.gmailMoodle ? '' : 'disabled'}>${ic('refresh')}Ler agora</button>
+      <span class="muted tiny">${g ? (g.erro ? esc(g.erro) : 'última leitura ' + quando(g.em) + (g.bancos ? ' · ' + g.bancos.lidos + ' e-mail(s), ' + g.bancos.novas + ' novo(s)' : '')) : 'só leitura: nada é apagado nem marcado'}</span></div></div>
+    <div class="card banco-fonte"><h3>${ic('folder')}Pasta de extratos no Drive</h3>
+      ${chave('pastaExtratos', b.cfg.pastaExtratos, 'Importar sozinho o OFX/CSV que eu colocar na pasta “Life · extratos”')}
+      <div class="row wrap" style="margin-top:8px"><button class="btn sm" onclick="bancoPastaLink()">${ic('folder')}Abrir a pasta</button><button class="btn sm" onclick="bancoPasta()" ${b.cfg.pastaExtratos ? '' : 'disabled'}>${ic('refresh')}Verificar agora</button></div>
+      ${p ? `<div class="muted tiny" style="margin-top:6px">${p.erro ? esc(p.erro) : 'última verificação ' + quando(p.em) + (p.arquivos && p.arquivos.length ? ' · ' + p.arquivos.map(a => esc(a.arquivo) + (a.erro ? ' (erro)' : ': ' + (a.gastos + a.receitas + a.pagamentos + a.recebimentos) + ' novo(s)')).join(', ') : ' · nenhum arquivo novo')}</div>` : ''}</div>
+    <div class="card banco-fonte"><h3>${ic('upload')}Extrato do banco</h3><p class="small">Também dá para enviar o OFX/CSV direto. O que já veio pelos avisos não entra de novo.</p><button class="btn sm" onclick="importarExtrato()">${ic('upload')}Enviar extrato</button></div>`;
+}
+async function bancoCfg(k, v) { await run('bancos.config', { [k]: v }, v ? 'Ligado' : 'Desligado'); limparCache(); render(); }
+async function bancoGmail() { const r = await run('bancos.gmail'); toast((r.bancos ? r.bancos.novas + ' aviso(s) novo(s) do banco' : '') + (r.moodle ? (r.bancos ? ' · ' : '') + r.moodle.novas + ' nota(s) do Moodle' : '')); limparCache(); render(); }
+async function bancoPasta() { const r = await run('bancos.pasta'); toast(r.arquivos.length ? r.arquivos.length + ' arquivo(s) lido(s)' : 'Nenhum arquivo novo na pasta'); limparCache(); render(); }
+async function bancoPastaLink() { const r = await run('bancos.pasta.link'); window.open(r.url, '_blank'); }
+
+/* ── app do Android: avisos guardados pelo leitor de notificações → caixa do banco ── */
+const AVISOS_KEY = 'life-avisos-pend';
+async function coletarAvisosAndroid() {
+  if (!window.LifeAndroid || coletarAvisosAndroid.rodando) return;
+  coletarAvisosAndroid.rodando = true;
+  try {
+    let fila = [];
+    try { fila = JSON.parse(localStorage.getItem(AVISOS_KEY) || '[]'); } catch (e) { fila = []; }
+    let novos = [];
+    try { novos = JSON.parse(window.LifeAndroid.pegar() || '[]'); } catch (e) { novos = []; }
+    fila = fila.concat(novos);
+    if (!fila.length) return;
+    // guarda antes de mandar: se der erro, tenta de novo depois (pegar() já esvaziou o celular)
+    localStorage.setItem(AVISOS_KEY, JSON.stringify(fila.slice(-300)));
+    const p2 = n => String(n).padStart(2, '0');
+    const quando = ms => { const d = new Date(Number(ms) || Date.now()); return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()); };
+    const r = await call('bancos.avisos', { mensagens: fila.map(n => ({ origem: 'notificacao', app: n.app || n.pacote || '', titulo: n.titulo || '', texto: n.texto || '', quando: quando(n.quando) })) });
+    localStorage.removeItem(AVISOS_KEY);
+    if (r && r.novas) {
+      toast(r.novas + ' aviso(s) do banco para conferir', false, { label: 'Ver', fn: () => { S.finTab = 'banco'; go('financeiro'); } });
+      if (S.view === 'financeiro' && S.finTab === 'banco' && !document.querySelector('.modal-bg')) { limparCache(); render(); }
+    }
+  } catch (e) { /* fica guardado para a próxima */ } finally { coletarAvisosAndroid.rodando = false; }
+}
+if (window.LifeAndroid) {
+  document.addEventListener('DOMContentLoaded', () => setTimeout(coletarAvisosAndroid, 2500));
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') coletarAvisosAndroid(); });
+  setInterval(coletarAvisosAndroid, 60000);
+}
+</script>

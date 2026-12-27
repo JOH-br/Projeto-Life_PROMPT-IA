@@ -20,7 +20,9 @@ Object.assign(Svc, {
     if (!linhas.length) throw new Error('Não encontrei lançamentos. Use o arquivo OFX ou o CSV exportado pelo banco (com colunas de data e valor).');
     const contas = Svc.contasEnriquecidas().filter(c => c.status !== 'paga' && String(c.RecorrenciaID || '').indexOf('cc:') !== 0);
     const receitas = Db.all('FIN_Receitas').filter(r => U.num(r.Recebido) < U.num(r.Previsto));
-    const sug = Extrato.sugerir(linhas, { contas, receitas, refs: Svc.refsImportadas(), categoria: Vida.categoria });
+    // o que já entrou pelos avisos do banco (notificação/e-mail) não entra de novo pelo extrato
+    const parecidos = Db.all('BANCO_Entrada').filter(e => e.Status === 'lancado').map(e => ({ id: e.ID, valor: U.num(e.Valor), data: e.Data, descricao: e.Descricao }));
+    const sug = Extrato.sugerir(linhas, { contas, receitas, refs: Svc.refsImportadas(), categoria: Vida.categoria, parecidos });
     return {
       linhas: sug,
       entradas: U.round2(sug.filter(l => l.valor > 0).reduce((s, l) => s + l.valor, 0)),
@@ -44,7 +46,7 @@ Object.assign(Svc, {
       const data = U.toIso(l.data) || Db.today();
       const quando = data + ' 12:00:00';
       if (l.acao === 'pagar' && l.contaId) {
-        Db.insert('FIN_Pagamentos', { ContaID: l.contaId, Data: data, Valor: valor, Forma: 'extrato', Obs: l.descricao || '', Ref: l.ref, CriadoEm: quando });
+        Db.insert('FIN_Pagamentos', { ContaID: l.contaId, Data: data, Valor: valor, Forma: l.forma || 'extrato', Obs: l.descricao || '', Ref: l.ref, CriadoEm: quando });
         n.pagamentos++;
       } else if (l.acao === 'receber' && l.receitaId) {
         const r = Db.all('FIN_Receitas').find(x => x.ID === l.receitaId);
@@ -56,7 +58,7 @@ Object.assign(Svc, {
         Db.insert('FIN_Receitas', { Descricao: l.descricao || 'Entrada', Tipo: l.categoria || 'Extra', Previsto: valor, Recebido: valor, Data: data, Competencia: U.comp(data), Origem: 'EXT:' + l.ref, RecebidoEm: quando });
         n.receitas++;
       } else {
-        Db.insert('FIN_Gastos', { Data: data, Descricao: l.descricao || 'Gasto', Categoria: l.categoria || 'Outros', Valor: valor, Forma: 'extrato', Ref: l.ref, CriadoEm: quando });
+        Db.insert('FIN_Gastos', { Data: data, Descricao: l.descricao || 'Gasto', Categoria: l.categoria || 'Outros', Valor: valor, Forma: l.forma || 'extrato', Ref: l.ref, CriadoEm: quando });
         n.gastos++;
       }
       refs[l.ref] = true;
@@ -107,6 +109,7 @@ Object.assign(Svc, {
   salvarCartao(p) {
     if (!p.Nome) throw new Error('Dê um nome ao cartão.');
     const reg = { Nome: String(p.Nome).trim(), Fechamento: U.clamp(Math.round(U.num(p.Fechamento)) || 1, 1, 31), Vencimento: U.clamp(Math.round(U.num(p.Vencimento)) || 10, 1, 31), Limite: U.round2(U.num(p.Limite)), Categoria: p.Categoria || 'Cartão de crédito', Ativo: p.Ativo !== false };
+    if (p.Final !== undefined) reg.Final = String(p.Final || '').replace(/\D/g, '').slice(-4);
     const c = p.ID ? Db.update('FIN_Cartoes', p.ID, reg) : Db.insert('FIN_Cartoes', reg);
     Svc.sincronizarFaturas(c.ID);
     return c;

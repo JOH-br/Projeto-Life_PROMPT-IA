@@ -31,7 +31,13 @@ Projeto pessoal feito com **engenharia de prompt**: o código foi escrito em par
   O **plano de quitação** parcela as dívidas baratas e junta a sobra para pagar à vista as caras, da mais cara para a mais barata. **Fechar acordo** cria a conta (à vista) ou o parcelamento.
 - **Crédito** (aba do Financeiro): empréstimos, financiamentos (Price ou SAC) e consórcios em andamento. Cada contrato gera as parcelas nas Contas, mostra saldo devedor, juros que faltam e quanto custa quitar hoje. Contrato antigo: informe a **parcela do contrato** (ela fica exata, e a diferença para o valor recebido aparece como IOF/seguro embutido, com o CET) e **quantas parcelas já pagou**. **Amortização extra** simula reduzir o prazo × reduzir a parcela e compara com deixar o dinheiro no CDI; no consórcio, lance livre ou embutido e “fui contemplado”.
 - **Extrato do banco**: importe o OFX ou o CSV (inclusive a fatura do cartão). A prévia sugere o que é cada linha (gasto com categoria, receita, pagamento de uma conta em aberto de mesmo valor, receita prevista confirmada); nada é importado duas vezes, e o que é anterior ao saldo informado não mexe no saldo.
-- **Cartões de crédito**: com fechamento e vencimento, cada compra (à vista ou parcelada) cai na fatura certa, e a fatura vira uma conta a pagar. A compra não sai do saldo no dia nem conta duas vezes no mês. Mostra limite usado e disponível.
+- **Cartões de crédito**: com fechamento e vencimento, cada compra (à vista ou parcelada) cai na fatura certa, e a fatura vira uma conta a pagar. A compra não sai do saldo no dia nem conta duas vezes no mês. Mostra limite usado e disponível. Com o **final do cartão** cadastrado, a compra avisada pelo banco cai sozinha no cartão certo.
+- **Do banco (só leitura, sem custo, sem Open Finance)**: os avisos de compra, Pix, transferência, boleto e estorno chegam de três jeitos e param numa caixa **Para conferir**, já com a sugestão (gasto com categoria, compra no cartão, receita, pagamento de uma conta em aberto):
+  - **notificações do celular** (app Android; você libera o acesso às notificações e só os apps de banco são lidos);
+  - **e-mails do banco** no Gmail (só leitura: nada é apagado nem marcado);
+  - **pasta “Life · extratos” no Drive**: o OFX/CSV colocado lá é importado sozinho e vai para “importados”.
+
+  A mesma compra avisada pela notificação, pelo e-mail e depois pelo extrato **entra uma vez só**: a repetida fica marcada como “repetido”, e dá para reabrir se for outra compra igual. Avisos de compra recusada, código de segurança, oferta e fatura são ignorados.
 - **Orçamento por categoria**: limite mensal por categoria (com a média dos últimos 3 meses como referência), barra com a marca do “hoje” do mês e aviso no Início a partir de 80% e ao estourar.
 
 ### ⏱️ Salário & benefícios
@@ -105,7 +111,7 @@ Projeto pessoal feito com **engenharia de prompt**: o código foi escrito em par
 
 - **Faculdade**: disciplinas com professor, dias, horário, sala ou link; **notas com peso** (qualquer escala), média atual, o que já está garantido e **quanto precisa no que falta** para passar; **faltas** com o limite (75% de presença por padrão) e aviso quando está perto.
 - **Moodle sem senha**: cole o link de *Exportar calendário* e as provas, entregas e aulas entram sozinhas na Agenda (todo dia, na rotina), já ligadas à disciplina; prova adiada ou cancelada se ajusta. Também aceita o arquivo .ics.
-- **Notas do boletim**: cole o texto do boletim ou do e-mail, ou envie o PDF/print (com a IA); você confere antes de gravar.
+- **Notas do boletim**: cole o texto do boletim ou do e-mail, ou envie o PDF/print (com a IA); você confere antes de gravar. Se ligar em Financeiro → Do banco, os **e-mails de nota do Moodle** também chegam para conferir.
 - **Cursos livres** com horas, prazo e progresso; concluído, o certificado vira um item em Documentos (com anexo).
 - **Flashcards** com revisão espaçada (errei / difícil / bom / fácil), cartão que vira, teclado e vários de uma vez (`pergunta :: resposta`).
 - **Cronômetro de foco** (15/25/50 min) que continua com a tela fechada, soma as horas no curso e marca o hábito *Estudar*.
@@ -138,10 +144,12 @@ Projeto pessoal feito com **engenharia de prompt**: o código foi escrito em par
 - **Sincronização com o seu servidor** (o Apps Script, que continua rodando sozinho a rotina diária, o resumo da manhã e o Telegram): a edição mais recente vence por linha, exclusões viram “lápides” e restaurar um backup faz os aparelhos baixarem tudo de novo. Linhas geradas sozinhas (contas fixas, parcelas, previsão de salário) têm ID fixo, então não duplicam.
 - **Entrar sem senha:** um código de 6 dígitos chega no e-mail do dono do servidor; cada aparelho recebe um token (o servidor guarda só o hash) e pode ser desconectado na lista de aparelhos.
 - Cotações, clima, IA e Google Agenda passam pelo servidor: o aparelho não guarda chave de nada.
+- **Android lê os avisos do banco**: com a permissão de notificações, as compras e Pix dos apps de banco vão para Financeiro → Do banco (ficam guardados no aparelho até o Life abrir).
 
 ### ⏰ Rotina diária (gatilho do Apps Script)
 Uma vez por dia (padrão 19h, depois do fechamento da B3) a rotina:
 - gera as contas fixas;
+- lê os e-mails do banco e do Moodle e a pasta de extratos (se ligados);
 - atualiza as cotações e tira a foto da carteira;
 - recalcula o score da watchlist e da carteira;
 - cria alertas (sinal crítico ou boa hora, preço-alvo, documento vencendo);
@@ -195,6 +203,12 @@ Projeto-Life_PROMPT-IA/
 │   ├── 25_Casa.js       estoque e previsão de consumo, look, rodízio, custo/checklist de viagem, ritmo de leitura (puro)
 │   ├── 26_SvcCasa.js    casos de uso de casa, roupas, livros, carro, lugares e viagens; fotos e clima
 │   ├── 27_Sync.js       sincronização entre aparelhos e servidor (a mais recente vence, lápides, época) (puro)
+│   ├── 28_Quadro.js     quadro (Kanban): colunas, ordem, progresso dos projetos (puro)
+│   ├── 29_SvcQuadro.js  casos de uso do quadro e dos projetos
+│   ├── 29a_Estudos.js   notas, faltas, Moodle (.ics), revisão espaçada, semana de estudo (puro)
+│   ├── 29b_SvcEstudos.js casos de uso dos estudos
+│   ├── 29c_Bancos.js    leitura dos avisos do banco (valor, tipo, cartão, data) e duplicatas (puro)
+│   ├── 29d_SvcBancos.js caixa “Para conferir”, lançar, pasta de extratos, notas por e-mail
 │   ├── 30_Api.js        Api.call(acao, payload): única porta da interface
 │   ├── 90_WebApp.js     doGet (template + include) e api() com LockService   ┐
 │   ├── 91_DbSheets.js   Db sobre Google Sheets                                │
@@ -203,7 +217,9 @@ Projeto-Life_PROMPT-IA/
 │   ├── 94_Servidor.js   Http (UrlFetchApp.fetchAll), Kv (CacheService),       │
 │   │                    Google Agenda, anexos no Drive, rotina diária,        │
 │   │                    resumo da manhã e bot do Telegram                     │
-│   ├── 95_Remoto.js     doPost dos apps: login por código, token, sync, proxy  ┘
+│   ├── 95_Remoto.js     doPost dos apps: login por código, token, sync, proxy  │
+│   ├── 96_Gmail.js      e-mails do banco e do Moodle (só leitura), pasta de    │
+│   │                    extratos no Drive                                      ┘
 │   ├── Index.html       casca da página (inclui os arquivos abaixo)
 │   ├── ui_css.html      design system (tokens, claro/escuro, mobile-first, animações)
 │   ├── ui_icons.html    ícones SVG do app
@@ -216,13 +232,14 @@ Projeto-Life_PROMPT-IA/
 │   ├── ui_vida.html     Metas, Hábitos, Tarefas, Compras, Agenda, Documentos, Notas, Assistente, Módulos
 │   ├── ui_quadro.html   quadro (Kanban) das tarefas e projetos
 │   ├── ui_estudos.html  estudos: semana, faculdade, cursos, flashcards e foco
+│   ├── ui_bancos.html   Financeiro → Do banco: caixa “Para conferir” e as fontes
 │   ├── ui_extras.html   telas das funções novas (extrato, cartões, orçamento, HE, IR, comparar, revisão…)
 │   ├── ui_casa.html     mapa da casa, inventário, carro, guarda-roupa, livros, lugares e viagens
 │   ├── ui_casa3d.html   a casa em 3D (Three.js): ver de cima e andar dentro (mouse, toque, controle)
 │   ├── ui_som.html      sons gerados no aparelho (Web Audio) e ajustes de som e controle
 │   ├── ui_app.html      tela “Servidor & sincronização” (só no app do PC e do celular)
 │   └── ui_lumi.html     o mascote Lumi (3D + SVG) e o chat flutuante
-├── app/                 app do PC e do celular: web/ (núcleo no Worker + SQLite), src-tauri/ (Tauri 2), ícone
+├── app/                 app do PC e do celular: web/ (núcleo no Worker + SQLite), src-tauri/ (Tauri 2), android/ (tela cheia e leitura das notificações do banco), ícone
 ├── .github/workflows/   apps.yml: testes → .exe e .apk → release
 ├── dev/                 Db em memória, Http gravado/real, seed (dados fictícios), preview, build do app, importadores de planilha
 ├── dados/               backups gerados e cotações gravadas (só no PC, fora do Git)
@@ -245,7 +262,7 @@ Por isso o mesmo código roda no Apps Script, nos testes em Node, no navegador (
 
 **Banco** (planilha `DB_Life`, uma aba por tabela):
 - `CFG`;
-- financeiro: `FIN_Contas`, `FIN_Pagamentos`, `FIN_Recorrencias`, `FIN_Receitas`, `FIN_Gastos`, `FIN_Dividas`, `FIN_Contratos`, `FIN_Cartoes`;
+- financeiro: `FIN_Contas`, `FIN_Pagamentos`, `FIN_Recorrencias`, `FIN_Receitas`, `FIN_Gastos`, `FIN_Dividas`, `FIN_Contratos`, `FIN_Cartoes` (com o final do cartão), `BANCO_Entrada` (avisos do banco para conferir);
 - salário: `PONTO_Dias`, `SAL_Historico`, `FERIAS`;
 - investimentos e mercado: `INV_Ativos`, `INV_Movimentos`, `INV_Snapshots`, `MKT_Watchlist`, `MKT_Alertas`, `MKT_Eventos`;
 - planos e ideias: `PLAN_Planos`, `IDEIAS`;
@@ -264,7 +281,7 @@ As colunas estão em [`src/01_Schema.js`](src/01_Schema.js) e são lidas pelo no
 ### Desenvolver no PC
 ```bash
 cd Projeto-Life_PROMPT-IA
-npm test              # 134 testes: salário, impostos, benefícios, quant, carteira, crédito, extrato, cartão, IR, casa, casa 3D, quadro, estudos (notas, Moodle, turno da noite), look, rodízio, viagens, sincronização, login, comandos…
+npm test              # 138 testes: salário, impostos, benefícios, quant, carteira, crédito, extrato, cartão, IR, casa, casa 3D, quadro, estudos (notas, Moodle, turno da noite), avisos do banco (leitura, duplicatas entre notificação, e-mail e extrato), look, rodízio, viagens, sincronização, login, comandos…
 npm run importar      # converte uma planilha de folha (.xlsx) num backup do Life em dados/
 npm run importar:contas  # converte uma planilha de contas (.xlsx) num backup em dados/ (modo mesclar)
 npm run preview       # gera dist/preview.html: abra no navegador

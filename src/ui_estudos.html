@@ -83,6 +83,7 @@ function estFaculdade() {
       <div class="muted small">${e.moodle.ligado ? (ult && ult.ok ? `Ligado · ${ult.eventos} item(ns) no calendário · última leitura ${esc(String(ult.em || '').slice(8, 10) + '/' + String(ult.em || '').slice(5, 7) + ' ' + String(ult.em || '').slice(11, 16))}` : `Ligado${ult && ult.erro ? ' · ' + esc(ult.erro) : ''}`) : 'Provas, entregas e aulas entram sozinhas na Agenda pelo link do calendário (sem senha).'}</div></div>
       <div class="row wrap">${e.moodle.ligado ? `<button class="btn sm" onclick="estMoodleSync()">${ic('refresh')}Atualizar</button><button class="btn sm ghost" onclick="estMoodle()">Trocar link</button>` : `<button class="btn sm pri" onclick="estMoodle()">${ic('link')}Ligar o Moodle</button>`}<button class="btn sm ghost" onclick="estMoodleArquivo()" title="enviar o arquivo .ics exportado">${ic('upload')}.ics</button></div></div>
       ${e.semEventoDisciplina.length ? `<div class="row wrap" style="margin-top:10px"><span class="muted small">Do Moodle, sem disciplina:</span>${e.semEventoDisciplina.map(c => `<button class="chip" style="cursor:pointer" onclick="novaDisciplina(null, ${esc(JSON.stringify(c))})">+ ${esc(c)}</button>`).join('')}</div>` : ''}</div>
+    ${e.notasEmail && e.notasEmail.length ? `<div class="card" style="margin-top:12px;border-left:4px solid var(--brand)"><div class="row between wrap"><div><b>${e.notasEmail.length} nota(s) chegaram por e-mail do Moodle</b><div class="muted small">Confira antes de gravar.</div></div><div class="row"><button class="btn sm pri" onclick="estNotasEmail()">Conferir</button><button class="btn sm ghost" onclick="estNotasEmailDescartar()">Descartar</button></div></div></div>` : ''}
     <div class="row between wrap" style="margin:16px 0 8px"><h2 style="margin:0">Disciplinas</h2><div class="row wrap"><button class="btn sm" onclick="estImportarNotas()">${ic('upload')}Notas do boletim</button><button class="btn sm" onclick="estEvento()">+ Prova/entrega</button></div></div>
     ${ativas.length ? `<div class="grid g3">${ativas.map(estCardDisciplina).join('')}</div>` : `<div class="card"><div class="empty">${ic('book', 'lg')}<span>Cadastre as disciplinas do semestre: nome, horário e a média para passar.</span><button class="btn pri sm" onclick="novaDisciplina()">+ Disciplina</button></div></div>`}
     <div class="card" style="margin-top:14px"><h2>Próximas provas e entregas</h2><div class="list">${e.proximos.length ? e.proximos.map(x => {
@@ -227,7 +228,9 @@ function estImportarNotas() {
     bg.querySelector('#est-arq-nome').textContent = f.name;
   };
 }
-function estConferirNotas(linhas) {
+function estNotasEmail() { estConferirNotas(EST.notasEmail, () => call('estudos.notas.email.limpar')); }
+async function estNotasEmailDescartar() { if (!confirm('Descartar as notas que chegaram por e-mail?')) return; await run('estudos.notas.email.limpar'); recarregarEstudos(); }
+function estConferirNotas(linhas, depois) {
   if (!linhas || !linhas.length) { toast('Não achei notas no texto. Confira se o nome da disciplina aparece antes das notas.', true); return; }
   const ds = EST.disciplinas.filter(d => d.Status !== 'concluida');
   const html = `<div class="list">${linhas.map((l, i) => `<div class="item est-nota-lin" data-i="${i}"><input type="checkbox" checked style="width:20px;height:20px" aria-label="gravar">
@@ -239,7 +242,8 @@ function estConferirNotas(linhas) {
       const l = linhas[Number(el.dataset.i)];
       return Object.assign({}, l, { disciplinaId: el.querySelector('select').value, avaliacao: el.querySelector('input.inp').value.trim() || l.avaliacao });
     }).filter(l => l.disciplinaId);
-    const r = await run('estudos.notas.aplicar', { linhas: sel, origem: 'boletim' });
+    const r = await run('estudos.notas.aplicar', { linhas: sel, origem: depois ? 'e-mail' : 'boletim' });
+    if (depois) await depois();
     toast(r.novas + ' nota(s) nova(s), ' + r.atualizadas + ' atualizada(s)');
     S.estTab = 'faculdade'; render();
   }, '', { wide: true, okLabel: 'Gravar notas' });

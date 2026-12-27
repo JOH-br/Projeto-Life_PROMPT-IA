@@ -429,6 +429,14 @@
   @keyframes qdConcluiu { 0% { transform: scale(.92); background: var(--green-soft); } 40% { transform: scale(1.04); background: var(--green-soft); } 100% { transform: none; } }
   @media (max-width: 720px) { .qd-col { flex-basis: 82vw; } }
 
+  /* ── do banco ── */
+  .banco-item { align-items: flex-start; gap: 12px; }
+  .banco-acoes { display: grid; gap: 6px; width: 260px; max-width: 100%; }
+  .banco-acoes .inp { width: 100%; }
+  .banco-fonte h3 { display: flex; align-items: center; gap: 8px; margin-top: 0; }
+  .banco-fonte label.row { align-items: flex-start; margin: 6px 0; }
+  @media (max-width: 720px) { .banco-acoes { width: 100%; } }
+
   /* ── estudos ── */
   .est-semana { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
   .est-dia { border: 1px solid var(--line-2); border-radius: var(--r-md); padding: 8px 10px; background: var(--card-2); }

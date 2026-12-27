@@ -115,11 +115,12 @@ VIEWS.financeiro = async function () {
   const tab = S.finTab;
   $('#main').innerHTML = `${demoBanner()}<div class="row between wrap" style="margin-bottom:14px"><h1>Financeiro</h1><div class="row wrap">${monthNav()}<button class="btn sm" onclick="importarExtrato()" title="Importar extrato OFX/CSV">${ic('upload')}Extrato</button></div></div>
     <div id="fin-resumo"></div>
-    ${tabs([['contas', 'Contas', 'receipt'], ['receitas', 'Receitas', 'trending-up'], ['gastos', 'Gastos do dia a dia', 'cash'], ['cartoes', 'Cartões', 'card'], ['orcamento', 'Orçamento', 'pie'], ['recorrencias', 'Fixas & parcelamentos', 'repeat'], ['credito', 'Crédito', 'layers'], ['dividas', 'Dívidas', 'scale']], tab, 'finTab')}
+    ${tabs([['contas', 'Contas', 'receipt'], ['receitas', 'Receitas', 'trending-up'], ['gastos', 'Gastos do dia a dia', 'cash'], ['cartoes', 'Cartões', 'card'], ['banco', 'Do banco', 'bank'], ['orcamento', 'Orçamento', 'pie'], ['recorrencias', 'Fixas & parcelamentos', 'repeat'], ['credito', 'Crédito', 'layers'], ['dividas', 'Dívidas', 'scale']], tab, 'finTab')}
     <div id="fin-body" class="card"><div class="loading">Carregando…</div></div>`;
   if (tab === 'dividas') { $('#fin-resumo').remove(); return vDividas(); }
   if (tab === 'credito') { $('#fin-resumo').remove(); return vCredito(); }
   if (tab === 'cartoes') { $('#fin-resumo').remove(); return vCartoes(); }
+  if (tab === 'banco') { $('#fin-resumo').remove(); return vBanco(); }
   if (tab === 'orcamento') { $('#fin-resumo').remove(); return vOrcamento(); }
   const l = await call('contas.listar', { comp: S.comp });
   ULTIMAS_CONTAS = l.contas;

@@ -68,10 +68,10 @@ Regras de sempre: núcleo puro testado em Node; nada de dado real nos arquivos; 
 
 ## 4. Bancos (só leitura, sem custo)
 - [ ] Android: ler notificações do banco ("compra aprovada R$ X em Y") e lançar como gasto (permissão ligada pelo usuário)
-- [ ] Servidor: ler e-mails de compra/Pix do Gmail e lançar (com conferência)
-- [ ] Gmail: ler também os e-mails de nota do Moodle e mandar para "Conferir notas" (Estudos)
-- [ ] Pasta do Drive: OFX colocado lá é importado sozinho
-- [ ] Evitar duplicata entre notificação, e-mail e extrato
+- [x] Servidor: ler e-mails de compra/Pix do Gmail e lançar (com conferência)
+- [x] Gmail: ler também os e-mails de nota do Moodle e mandar para "Conferir notas" (Estudos)
+- [x] Pasta do Drive: OFX colocado lá é importado sozinho
+- [x] Evitar duplicata entre notificação, e-mail e extrato
 
 ## 5. Ideias menores
 - [ ] Assinaturas: detectar cobranças que se repetem e somar no ano

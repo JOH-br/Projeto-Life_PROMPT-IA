@@ -40,6 +40,7 @@ Object.assign(Svc, {
       foco: { semanaMin: sessoes.filter(s => s.Data >= semana).reduce((s, x) => s + U.num(x.Minutos), 0), hojeMin: sessoes.filter(s => s.Data === hoje).reduce((s, x) => s + U.num(x.Minutos), 0), recentes: sessoes.sort((a, b) => (a.Data + a.Inicio < b.Data + b.Inicio ? 1 : -1)).slice(0, 8) },
       prioridades: prioridades.filter(x => !x.fundo).slice(0, 8),
       moodle: { ligado: !!moodle, ultima: Db.cfg('moodleUltima', null) },
+      notasEmail: Db.cfg('estudosNotasEmail', []) || [],
       cfg: Svc.estudosCfg(),
       plano: p && p.plano === false ? null : Svc.planoEstudos({ prioridades, disciplinas, agoraMin: p && p.agoraMin })
     };

@@ -166,6 +166,8 @@ const Extrato = {
     return linhas.map(l => {
       const o = Object.assign({}, l);
       if (ctx.refs[l.ref]) { o.acao = 'ignorar'; o.duplicada = true; return o; }
+      const par = (ctx.parecidos || []).find(x => !usadas['p' + x.id] && Bancos.parecido(x, l));
+      if (par) { usadas['p' + par.id] = 1; o.acao = 'ignorar'; o.duplicada = true; o.parecido = par.descricao; return o; }
       if (l.valor < 0) {
         const c = (ctx.contas || []).find(x => !usadas[x.ID] && Math.abs(U.num(x.restante) + l.valor) < 0.05 && perto(x.Vencimento, l.data));
         if (c) { usadas[c.ID] = 1; o.acao = 'pagar'; o.contaId = c.ID; o.contaNome = c.Descricao; return o; }
