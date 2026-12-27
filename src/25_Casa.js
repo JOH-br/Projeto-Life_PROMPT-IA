@@ -11,11 +11,22 @@
  */
 
 const UNIDADES_CASA = { un: 'un.', g: 'g', kg: 'kg', ml: 'ml', l: 'L', m: 'm', cx: 'cx', pct: 'pct' };
+/** Tipos de móvel. guarda: dá para cadastrar itens dentro. estrutura: porta/janela (abre a parede no 3D, não guarda nada).
+ *  alt: altura no 3D (m). Cada quadrado do mapa = 0,5 m. */
 const TIPOS_MOVEL = {
-  geladeira: { nome: 'Geladeira', icone: '🧊' }, freezer: { nome: 'Freezer', icone: '❄️' }, despensa: { nome: 'Despensa', icone: '🥫' },
-  armario: { nome: 'Armário', icone: '🗄️' }, estante: { nome: 'Estante', icone: '📚' }, guardaRoupa: { nome: 'Guarda-roupa', icone: '👕' },
-  banheiro: { nome: 'Armário do banheiro', icone: '🧴' }, gaveta: { nome: 'Gaveta', icone: '🗃️' }, sapateira: { nome: 'Sapateira', icone: '👟' },
-  outro: { nome: 'Outro', icone: '📦' }
+  geladeira: { nome: 'Geladeira', icone: '🧊', guarda: true, alt: 1.8 }, freezer: { nome: 'Freezer', icone: '❄️', guarda: true, alt: 0.9 },
+  despensa: { nome: 'Despensa', icone: '🥫', guarda: true, alt: 2 }, armario: { nome: 'Armário', icone: '🗄️', guarda: true, alt: 0.9 },
+  estante: { nome: 'Estante', icone: '📚', guarda: true, alt: 1.8 }, guardaRoupa: { nome: 'Guarda-roupa', icone: '👕', guarda: true, alt: 2.1 },
+  banheiro: { nome: 'Armário do banheiro', icone: '🧴', guarda: true, alt: 0.85 }, gaveta: { nome: 'Gaveta', icone: '🗃️', guarda: true, alt: 0.8 },
+  sapateira: { nome: 'Sapateira', icone: '👟', guarda: true, alt: 1 },
+  cama: { nome: 'Cama', icone: '🛏️', guarda: true, alt: 0.55 }, sofa: { nome: 'Sofá', icone: '🛋️', alt: 0.85 },
+  mesa: { nome: 'Mesa', icone: '🍽️', alt: 0.75 }, escrivaninha: { nome: 'Escrivaninha', icone: '💻', guarda: true, alt: 0.75 },
+  rack: { nome: 'Rack e TV', icone: '📺', guarda: true, alt: 0.5 }, pia: { nome: 'Pia', icone: '🚰', guarda: true, alt: 0.9 },
+  fogao: { nome: 'Fogão', icone: '🔥', alt: 0.9 }, lavar: { nome: 'Máquina de lavar', icone: '🫧', alt: 0.9 },
+  vaso: { nome: 'Vaso sanitário', icone: '🚽', alt: 0.8 }, chuveiro: { nome: 'Box / chuveiro', icone: '🚿', alt: 2 },
+  planta: { nome: 'Planta', icone: '🪴', alt: 1.1 },
+  porta: { nome: 'Porta', icone: '🚪', estrutura: true }, janela: { nome: 'Janela', icone: '🪟', estrutura: true },
+  outro: { nome: 'Outro', icone: '📦', guarda: true, alt: 0.8 }
 };
 const CATEGORIAS_CASA = ['Alimento', 'Bebida', 'Limpeza', 'Higiene', 'Perfumaria', 'Remédio', 'Pet', 'Ferramenta', 'Eletrônico', 'Outros'];
 
@@ -83,19 +94,105 @@ const Casa = {
   },
 
   /** Planta pronta para começar (cômodos e móveis num grid de 24 × 16). */
+  /**
+   * Planta para o 3D, em quadrados do mapa (1 quadrado = 0,5 m).
+   * - Parede em toda divisa entre cômodos diferentes (ou cômodo e rua).
+   * - Porta/janela: móvel do tipo porta ou janela em cima da linha da parede.
+   * - Sem nenhuma porta cadastrada: abre uma passagem no meio de cada parede entre cômodos vizinhos
+   *   e uma porta de entrada na sala (ou no primeiro cômodo), para dar para andar pela casa.
+   * - Móveis: para que lado está a frente (as costas ficam na parede mais perto).
+   */
+  planta3d(locais) {
+    const n = v => Math.round(U.num(v));
+    const R = (locais || []).filter(l => l.Tipo === 'comodo').map(c => ({ id: c.ID, nome: c.Nome || '', cor: c.Cor || '',
+      x0: n(c.X), y0: n(c.Y), x1: n(c.X) + Math.max(1, n(c.L)), y1: n(c.Y) + Math.max(1, n(c.A)) }));
+    if (!R.length) return null;
+    const minX = Math.min(...R.map(r => r.x0)), minY = Math.min(...R.map(r => r.y0));
+    const maxX = Math.max(...R.map(r => r.x1)), maxY = Math.max(...R.map(r => r.y1));
+    const W = maxX - minX, grade = new Array(W * (maxY - minY)).fill(-1);
+    R.forEach((r, i) => { for (let y = r.y0; y < r.y1; y++) for (let x = r.x0; x < r.x1; x++) grade[(y - minY) * W + x - minX] = i; });
+    const dono = (x, y) => (x < minX || y < minY || x >= maxX || y >= maxY ? -1 : grade[(y - minY) * W + x - minX]);
+    const ar = [];
+    for (let c = minX; c <= maxX; c++) for (let j = minY; j < maxY; j++) { const a = dono(c - 1, j), b = dono(c, j); if (a !== b) ar.push({ o: 'v', c, j, a, b, tipo: 'parede' }); }
+    for (let c = minY; c <= maxY; c++) for (let j = minX; j < maxX; j++) { const a = dono(j, c - 1), b = dono(j, c); if (a !== b) ar.push({ o: 'h', c, j, a, b, tipo: 'parede' }); }
+    const moveis = (locais || []).filter(l => l.Tipo === 'movel');
+    const est = moveis.filter(m => (TIPOS_MOVEL[m.Movel] || {}).estrutura);
+    const cobre = (e, m) => {
+      const X = n(m.X), Y = n(m.Y), L = Math.max(1, n(m.L)), A = Math.max(1, n(m.A));
+      return e.o === 'v' ? X <= e.c && e.c <= X + L && e.j >= Y && e.j + 1 <= Y + A : Y <= e.c && e.c <= Y + A && e.j >= X && e.j + 1 <= X + L;
+    };
+    ar.forEach(e => { const m = est.find(x => cobre(e, x)); if (m) { e.tipo = m.Movel; e.ref = m.ID; } });
+    const auto = !est.some(m => m.Movel === 'porta');
+    if (auto) {
+      const pares = {};
+      ar.filter(e => e.a >= 0 && e.b >= 0).forEach(e => { const k = Math.min(e.a, e.b) + '|' + Math.max(e.a, e.b); (pares[k] = pares[k] || []).push(e); });
+      Object.keys(pares).forEach(k => Casa.abrirMeio_(pares[k]));
+      const iEnt = Math.max(0, R.findIndex(r => /sala|entrada|hall|varanda|living/.test(U.fold(r.nome))));
+      Casa.abrirMeio_(ar.filter(e => (e.a === iEnt && e.b < 0) || (e.b === iEnt && e.a < 0)));
+    }
+    // junta as arestas em segmentos
+    const fora = e => (e.a < 0 ? -1 : e.b < 0 ? 1 : 0);
+    ar.sort((p, q) => (p.o < q.o ? -1 : p.o > q.o ? 1 : p.c - q.c || p.j - q.j));
+    const segs = [];
+    ar.forEach(e => {
+      const s = segs[segs.length - 1];
+      if (s && s.o === e.o && s.c === e.c && s.j1 === e.j && s.tipo === e.tipo && s.fora === fora(e) && s.ref === e.ref) s.j1++;
+      else segs.push({ o: e.o, c: e.c, j0: e.j, j1: e.j + 1, tipo: e.tipo, fora: fora(e), ref: e.ref });
+    });
+    const ent = segs.find(s => s.tipo === 'porta' && s.fora);
+    const entrada = ent ? { o: ent.o, c: ent.c, m: (ent.j0 + ent.j1) / 2, fora: ent.fora } : null;
+    const comodoEm = (x, y) => R[dono(Math.floor(x), Math.floor(y))] || null;
+    const mv = moveis.filter(m => !(TIPOS_MOVEL[m.Movel] || {}).estrutura).map(m => {
+      const x0 = U.num(m.X), y0 = U.num(m.Y), x1 = x0 + Math.max(1, U.num(m.L)), y1 = y0 + Math.max(1, U.num(m.A));
+      const r = comodoEm((x0 + x1) / 2, (y0 + y1) / 2) || { x0: minX, y0: minY, x1: maxX, y1: maxY };
+      const largo = (x1 - x0) >= (y1 - y0);
+      // costas na parede mais perto; empate: o lado comprido do móvel
+      const lados = [['s', y0 - r.y0, !largo], ['n', r.y1 - y1, !largo], ['l', x0 - r.x0, largo], ['o', r.x1 - x1, largo]]
+        .sort((p, q) => p[1] - q[1] || p[2] - q[2]);
+      return { id: m.ID, nome: m.Nome || '', movel: TIPOS_MOVEL[m.Movel] ? m.Movel : 'outro', x0, y0, x1, y1, frente: lados[0][0], comodo: r.id || '' };
+    });
+    return { minX, minY, maxX, maxY, comodos: R, segs, entrada, moveis: mv, auto };
+  },
+  /** Abre (porta) o meio do trecho reto mais comprido da lista de arestas. */
+  abrirMeio_(lista) {
+    const ordem = lista.slice().sort((p, q) => (p.o < q.o ? -1 : p.o > q.o ? 1 : p.c - q.c || p.j - q.j));
+    const trechos = [];
+    ordem.forEach(e => { const t = trechos[trechos.length - 1]; const u = t && t[t.length - 1]; if (u && u.o === e.o && u.c === e.c && u.j + 1 === e.j) t.push(e); else trechos.push([e]); });
+    const t = trechos.sort((p, q) => q.length - p.length)[0];
+    if (!t) return;
+    const k = Math.min(2, t.length), i0 = Math.floor((t.length - k) / 2);
+    for (let i = i0; i < i0 + k; i++) t[i].tipo = 'porta';
+  },
   plantaInicial() {
     return [
       { ref: 'sala', Tipo: 'comodo', Nome: 'Sala', X: 0, Y: 0, L: 12, A: 8, Cor: '#e0f2fe' },
       { ref: 'cozinha', Tipo: 'comodo', Nome: 'Cozinha', X: 12, Y: 0, L: 8, A: 8, Cor: '#fef3c7' },
       { ref: 'quarto', Tipo: 'comodo', Nome: 'Quarto', X: 0, Y: 8, L: 12, A: 8, Cor: '#ede9fe' },
       { ref: 'banheiro', Tipo: 'comodo', Nome: 'Banheiro', X: 12, Y: 8, L: 8, A: 8, Cor: '#dcfce7' },
-      { pai: 'cozinha', Tipo: 'movel', Movel: 'geladeira', Nome: 'Geladeira', X: 13, Y: 1, L: 2, A: 3 },
-      { pai: 'cozinha', Tipo: 'movel', Movel: 'armario', Nome: 'Armário da cozinha', X: 16, Y: 1, L: 3, A: 2 },
-      { pai: 'cozinha', Tipo: 'movel', Movel: 'despensa', Nome: 'Despensa', X: 16, Y: 5, L: 3, A: 2 },
-      { pai: 'sala', Tipo: 'movel', Movel: 'estante', Nome: 'Estante', X: 1, Y: 1, L: 4, A: 1 },
-      { pai: 'quarto', Tipo: 'movel', Movel: 'guardaRoupa', Nome: 'Guarda-roupa', X: 1, Y: 9, L: 5, A: 2 },
-      { pai: 'quarto', Tipo: 'movel', Movel: 'sapateira', Nome: 'Sapateira', X: 7, Y: 9, L: 2, A: 1 },
-      { pai: 'banheiro', Tipo: 'movel', Movel: 'banheiro', Nome: 'Armário do banheiro', X: 13, Y: 9, L: 3, A: 1 }
+      { pai: 'cozinha', Tipo: 'movel', Movel: 'geladeira', Nome: 'Geladeira', X: 13, Y: 0, L: 2, A: 2 },
+      { pai: 'cozinha', Tipo: 'movel', Movel: 'fogao', Nome: 'Fogão', X: 15, Y: 0, L: 2, A: 1 },
+      { pai: 'cozinha', Tipo: 'movel', Movel: 'armario', Nome: 'Armário da cozinha', X: 17, Y: 0, L: 3, A: 1 },
+      { pai: 'cozinha', Tipo: 'movel', Movel: 'pia', Nome: 'Pia', X: 19, Y: 1, L: 1, A: 3 },
+      { pai: 'cozinha', Tipo: 'movel', Movel: 'despensa', Nome: 'Despensa', X: 18, Y: 6, L: 2, A: 2 },
+      { pai: 'cozinha', Tipo: 'movel', Movel: 'mesa', Nome: 'Mesa', X: 14, Y: 4, L: 3, A: 2 },
+      { pai: 'sala', Tipo: 'movel', Movel: 'estante', Nome: 'Estante', X: 1, Y: 0, L: 3, A: 1 },
+      { pai: 'sala', Tipo: 'movel', Movel: 'rack', Nome: 'Rack e TV', X: 5, Y: 0, L: 4, A: 1 },
+      { pai: 'sala', Tipo: 'movel', Movel: 'sofa', Nome: 'Sofá', X: 4, Y: 6, L: 5, A: 2 },
+      { pai: 'sala', Tipo: 'movel', Movel: 'planta', Nome: 'Planta', X: 1, Y: 6, L: 1, A: 1 },
+      { pai: 'quarto', Tipo: 'movel', Movel: 'guardaRoupa', Nome: 'Guarda-roupa', X: 1, Y: 8, L: 5, A: 1 },
+      { pai: 'quarto', Tipo: 'movel', Movel: 'sapateira', Nome: 'Sapateira', X: 6, Y: 8, L: 2, A: 1 },
+      { pai: 'quarto', Tipo: 'movel', Movel: 'cama', Nome: 'Cama', X: 4, Y: 12, L: 3, A: 4 },
+      { pai: 'banheiro', Tipo: 'movel', Movel: 'banheiro', Nome: 'Armário do banheiro', X: 13, Y: 15, L: 3, A: 1 },
+      { pai: 'banheiro', Tipo: 'movel', Movel: 'vaso', Nome: 'Vaso', X: 19, Y: 9, L: 1, A: 2 },
+      { pai: 'banheiro', Tipo: 'movel', Movel: 'chuveiro', Nome: 'Box', X: 17, Y: 13, L: 3, A: 3 },
+      // portas e janelas: em cima da linha da parede (o 3D abre a parede ali)
+      { Tipo: 'movel', Movel: 'porta', Nome: 'Porta de entrada', X: 0, Y: 2, L: 1, A: 2 },
+      { Tipo: 'movel', Movel: 'porta', Nome: 'Porta da cozinha', X: 11, Y: 3, L: 2, A: 2 },
+      { Tipo: 'movel', Movel: 'porta', Nome: 'Porta do quarto', X: 9, Y: 7, L: 2, A: 2 },
+      { Tipo: 'movel', Movel: 'porta', Nome: 'Porta do banheiro', X: 11, Y: 10, L: 2, A: 2 },
+      { Tipo: 'movel', Movel: 'janela', Nome: 'Janela da sala', X: 9, Y: 0, L: 2, A: 1 },
+      { Tipo: 'movel', Movel: 'janela', Nome: 'Janela do quarto', X: 0, Y: 11, L: 1, A: 3 },
+      { Tipo: 'movel', Movel: 'janela', Nome: 'Janela da cozinha', X: 19, Y: 5, L: 1, A: 1 }
     ];
   }
 };

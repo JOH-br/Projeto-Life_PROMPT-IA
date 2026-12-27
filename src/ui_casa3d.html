@@ -1,0 +1,628 @@
+<style>
+  .c3 { position: relative; height: min(64vh, 600px); min-height: 380px; border-radius: var(--r-md); overflow: hidden; background: var(--card-2); border: 1px solid var(--line); touch-action: none; user-select: none; -webkit-user-select: none; }
+  .c3 canvas { display: block; width: 100%; height: 100%; outline: none; }
+  .c3.imersivo { position: fixed; inset: 0; height: auto; min-height: 0; border-radius: 0; border: 0; z-index: 45; }
+  .c3.imersivo .c3-dica { bottom: auto; top: 60px; transition: opacity .6s; }
+  .c3-dica.some { opacity: 0; }
+  .c3-hud { position: absolute; left: 12px; right: 12px; top: 12px; display: flex; gap: 8px; align-items: flex-start; justify-content: space-between; pointer-events: none; }
+  .c3-hud > * { pointer-events: auto; }
+  .c3-chip { background: color-mix(in srgb, var(--card) 88%, transparent); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border: 1px solid var(--line); border-radius: 999px; padding: 7px 12px; font-weight: 700; font-size: 13px; box-shadow: var(--sh-1); }
+  .c3-dica { position: absolute; left: 12px; bottom: 12px; max-width: calc(100% - 24px); font-size: 12px; color: var(--ink-2); background: color-mix(in srgb, var(--card) 82%, transparent); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border-radius: 10px; padding: 6px 10px; pointer-events: none; }
+  .c3-botoes { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+  .c3-joy { position: absolute; left: 22px; bottom: calc(26px + env(safe-area-inset-bottom)); width: 124px; height: 124px; border-radius: 50%; background: color-mix(in srgb, var(--card) 55%, transparent); border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); touch-action: none; }
+  .c3-joy i { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px; border-radius: 50%; background: var(--brand); opacity: .85; box-shadow: var(--sh-2); }
+  .c3-info { position: absolute; right: 12px; bottom: 12px; width: min(380px, calc(100% - 24px)); max-height: 58%; overflow: auto; }
+  .c3-info[hidden] { display: none; }
+  .c3-mira { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1.5px rgba(0,0,0,.45); pointer-events: none; opacity: .8; }
+  .c3-carregando { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-weight: 600; }
+  @media (hover: hover) and (pointer: fine) { .c3-joy { display: none; } }
+</style>
+<script>
+/* ═══════════════ CASA EM 3D: ver de cima e andar dentro ═══════════════
+ * A planta vem pronta do servidor (Casa.planta3d: paredes, portas, janelas, frente dos móveis), em quadrados de 0,5 m.
+ * Three.js r128 (o mesmo do Lumi). Desenha só quando algo muda; em primeira pessoa, a cada quadro. */
+const C3_U = 0.5, C3_PE = 2.6, C3_CORTE = 1.15, C3_PORTA = 2.1, C3_PEITORIL = 1.0, C3_ESP = 0.12, C3_OLHO = 1.6, C3_RAIO = 0.22;
+let c3Atual = null;            // cena aberta (para o painel e o mapa 2D conversarem com ela)
+const c3Memoria = {};          // câmera de uma visita para a outra
+
+function c3Suporta() {
+  try { const c = document.createElement('canvas'); return !!(window.WebGLRenderingContext && (c.getContext('webgl') || c.getContext('experimental-webgl'))); } catch (e) { return false; }
+}
+function c3Three() {
+  if (window.THREE) return Promise.resolve(window.THREE);
+  if (c3Three.p) return c3Three.p;
+  c3Three.p = new Promise((res, rej) => {
+    let s = document.querySelector('script[src*="three.min.js"]');
+    const fim = () => (window.THREE ? res(window.THREE) : rej(new Error('O 3D não carregou (precisa de internet na primeira vez).')));
+    if (!s) { s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js'; s.async = true; document.head.appendChild(s); }
+    s.addEventListener('load', fim);
+    s.addEventListener('error', fim);
+    setTimeout(fim, 15000);
+  });
+  c3Three.p.catch(() => { c3Three.p = null; });
+  return c3Three.p;
+}
+
+/** Pinta a casa em 3D dentro de el. */
+async function c3Abrir(el) {
+  if (c3Atual) c3Atual.fechar();
+  el.innerHTML = '<div class="c3-carregando">Montando a casa em 3D…</div>';
+  let T;
+  try { T = await c3Three(); } catch (e) {
+    el.innerHTML = `<div class="c3-carregando"><div style="text-align:center;padding:20px">${esc(e.message)}<div style="margin-top:10px"><button class="btn sm" onclick="S.casaVista='2d';vCasaMapa()">Ver em 2D</button></div></div></div>`;
+    return;
+  }
+  if (!el.isConnected || !CASA || !CASA.planta) return;
+  c3Atual = c3Cena(T, el, CASA.planta, CASA);
+}
+
+function c3Cena(T, el, P, dados) {
+  const toque = matchMedia('(pointer: coarse)').matches;
+  const css = getComputedStyle(document.documentElement);
+  const cor = (v, pad) => (css.getPropertyValue(v) || pad).trim() || pad;
+  const escuro = (() => { const c = new T.Color(cor('--bg', '#f6f7fb')); return c.r * 0.3 + c.g * 0.59 + c.b * 0.11 < 0.5; })();
+  const BRAND = cor('--brand', '#0d9488');
+  el.innerHTML = `<canvas tabindex="0" aria-label="Casa em 3D"></canvas><div class="c3-mira" hidden></div>
+    <div class="c3-hud"><span class="c3-chip" data-onde hidden></span><span></span><div class="c3-botoes" data-botoes></div></div>
+    <div class="c3-dica" data-dica></div><div class="c3-joy" hidden><i></i></div><div class="card c3-info" hidden></div>`;
+  const canvas = el.querySelector('canvas'), hudOnde = el.querySelector('[data-onde]'), botoes = el.querySelector('[data-botoes]'),
+    dica = el.querySelector('[data-dica]'), joy = el.querySelector('.c3-joy'), mira = el.querySelector('.c3-mira'), info = el.querySelector('.c3-info');
+
+  // ── mundo: quadrado (x, y) do mapa → metros (x, z), casa no centro ──
+  const cx = (P.minX + P.maxX) / 2, cy = (P.minY + P.maxY) / 2;
+  const wx = x => (x - cx) * C3_U, wz = y => (y - cy) * C3_U;
+  const larg = (P.maxX - P.minX) * C3_U, prof = (P.maxY - P.minY) * C3_U, tam = Math.max(larg, prof);
+
+  const renderer = new T.WebGLRenderer({ canvas, antialias: !toque, powerPreference: toque ? 'low-power' : 'default' });
+  renderer.setPixelRatio(Math.min(toque ? 1.5 : 2, window.devicePixelRatio || 1));
+  renderer.outputEncoding = T.sRGBEncoding;
+  renderer.shadowMap.enabled = !toque;
+  renderer.shadowMap.type = T.PCFSoftShadowMap;
+  const cena = new T.Scene();
+  const CEU = new T.Color(escuro ? '#0f172a' : '#dbeafe'), FUNDO = new T.Color(cor('--card-2', escuro ? '#111827' : '#eef2f7'));
+  cena.background = FUNDO;
+  const cam = new T.PerspectiveCamera(45, 1, 0.05, 400);
+  cam.rotation.order = 'YXZ';
+
+  cena.add(new T.HemisphereLight(0xffffff, escuro ? 0x334155 : 0xc7d2fe, escuro ? 0.55 : 0.75));
+  const sol = new T.DirectionalLight(0xffffff, escuro ? 0.55 : 0.75);
+  sol.position.set(tam * 0.6, tam * 1.2 + 6, tam * 0.45);
+  sol.castShadow = renderer.shadowMap.enabled;
+  if (sol.castShadow) {
+    sol.shadow.mapSize.set(2048, 2048);
+    const s = sol.shadow.camera; s.left = -tam; s.right = tam; s.top = tam; s.bottom = -tam; s.near = 1; s.far = tam * 4 + 20;
+    sol.shadow.bias = -0.0008;
+  }
+  cena.add(sol);
+  cena.add(new T.AmbientLight(0xffffff, escuro ? 0.18 : 0.12));
+
+  // ── materiais (compartilhados) ──
+  const mats = {};
+  const mat = (k, c, o) => mats[k] || (mats[k] = new T.MeshStandardMaterial(Object.assign({ color: c, roughness: 0.75, metalness: 0 }, o || {})));
+  const M = {
+    parede: () => mat('parede', escuro ? '#cbd5e1' : '#f8fafc'), topo: () => mat('topo', escuro ? '#475569' : '#94a3b8'),
+    madeira: () => mat('madeira', '#b08968'), madeiraEsc: () => mat('madeiraEsc', '#7c5a43'), branco: () => mat('branco', '#f1f5f9', { roughness: 0.4 }),
+    inox: () => mat('inox', '#cbd5e1', { metalness: 0.6, roughness: 0.35 }), preto: () => mat('preto', '#1f2937', { roughness: 0.5 }),
+    pedra: () => mat('pedra', '#e2e8f0', { roughness: 0.3 }), tecido: () => mat('tecido', '#64748b', { roughness: 0.95 }),
+    tecidoClaro: () => mat('tecidoClaro', '#94a3b8', { roughness: 0.95 }), lencol: () => mat('lencol', '#f8fafc', { roughness: 0.95 }),
+    manta: () => mat('manta', BRAND, { roughness: 0.9 }), vidro: () => mat('vidro', '#bfdbfe', { transparent: true, opacity: 0.28, roughness: 0.05, metalness: 0.1 }),
+    tela: () => mat('tela', '#0b1220', { roughness: 0.2, metalness: 0.2, emissive: '#0b2a4a', emissiveIntensity: 0.35 }),
+    folha: () => mat('folha', '#16a34a', { roughness: 0.9 }), vaso: () => mat('vasoBarro', '#c2410c', { roughness: 0.9 }),
+    linha: () => mat('linha', '#475569'), espelho: () => mat('espelho', '#dbeafe', { metalness: 0.8, roughness: 0.08 }),
+    chao: () => mat('chao', escuro ? '#1e293b' : '#e7efe6', { roughness: 1 })
+  };
+  const caixa = (g, w, h, d, m, x, y, z, sombra) => {
+    const me = new T.Mesh(new T.BoxGeometry(Math.max(0.01, w), Math.max(0.01, h), Math.max(0.01, d)), m);
+    me.position.set(x || 0, (y || 0) + h / 2, z || 0);
+    me.castShadow = sombra !== false; me.receiveShadow = true;
+    g.add(me); return me;
+  };
+  const cilindro = (g, r1, r2, h, m, x, y, z, seg) => {
+    const me = new T.Mesh(new T.CylinderGeometry(r1, r2, h, seg || 20), m);
+    me.position.set(x || 0, (y || 0) + h / 2, z || 0); me.castShadow = true; me.receiveShadow = true;
+    g.add(me); return me;
+  };
+
+  // ── texturas do piso (desenhadas, sem baixar nada) ──
+  const texPiso = (tipo) => {
+    const c = document.createElement('canvas'); c.width = c.height = 256;
+    const x = c.getContext('2d');
+    x.fillStyle = '#fff'; x.fillRect(0, 0, 256, 256);
+    if (tipo === 'piso') {
+      x.strokeStyle = 'rgba(0,0,0,.13)'; x.lineWidth = 3;
+      for (let i = 0; i <= 256; i += 64) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i, 256); x.stroke(); x.beginPath(); x.moveTo(0, i); x.lineTo(256, i); x.stroke(); }
+    } else {
+      for (let r = 0; r < 8; r++) {
+        const off = (r % 2) * 90;
+        x.fillStyle = `rgba(120,80,40,${0.04 + (r % 3) * 0.025})`; x.fillRect(0, r * 32, 256, 32);
+        x.strokeStyle = 'rgba(60,40,20,.18)'; x.lineWidth = 2;
+        x.beginPath(); x.moveTo(0, r * 32); x.lineTo(256, r * 32); x.stroke();
+        [off, off + 180].forEach(p => { x.beginPath(); x.moveTo(p % 256, r * 32); x.lineTo(p % 256, r * 32 + 32); x.stroke(); });
+      }
+    }
+    const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 4; t.encoding = T.sRGBEncoding;
+    return t;
+  };
+  const TEX = { madeira: texPiso('madeira'), piso: texPiso('piso') };
+
+  // ── rótulos (canvas → sprite) ──
+  const rotulo = (texto, alt, forte) => {
+    const c = document.createElement('canvas'), x = c.getContext('2d');
+    const fs = 44, fonte = `700 ${fs}px Inter, system-ui, "Segoe UI Emoji", sans-serif`;
+    x.font = fonte;
+    const w = Math.ceil(x.measureText(texto).width) + 44, h = fs + 30;
+    c.width = w; c.height = h;
+    x.font = fonte;
+    x.fillStyle = forte ? BRAND : (escuro ? 'rgba(15,23,42,.88)' : 'rgba(255,255,255,.94)');
+    const r = h / 2; x.beginPath(); x.moveTo(r, 0); x.arcTo(w, 0, w, h, r); x.arcTo(w, h, 0, h, r); x.arcTo(0, h, 0, 0, r); x.arcTo(0, 0, w, 0, r); x.fill();
+    x.fillStyle = forte ? '#fff' : (escuro ? '#f1f5f9' : '#0f172a'); x.textBaseline = 'middle'; x.fillText(texto, 22, h / 2 + 2);
+    const t = new T.CanvasTexture(c); t.encoding = T.sRGBEncoding; t.minFilter = T.LinearFilter;
+    const s = new T.Sprite(new T.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
+    s.scale.set(alt * w / h, alt, 1); s.renderOrder = 10;
+    return s;
+  };
+
+  // ── chão, pisos, paredes ──
+  const chao = new T.Mesh(new T.PlaneGeometry(tam * 8 + 40, tam * 8 + 40), M.chao());
+  chao.rotation.x = -Math.PI / 2; chao.position.y = -0.01; chao.receiveShadow = true; cena.add(chao);
+  const pisos = [], rotComodos = [];
+  P.comodos.forEach(r => {
+    const w = (r.x1 - r.x0) * C3_U, d = (r.y1 - r.y0) * C3_U;
+    const molhado = /banh|cozinha|lavand|servi|varanda|area/.test(U_fold(r.nome));
+    const tex = (molhado ? TEX.piso : TEX.madeira).clone(); tex.needsUpdate = true; tex.repeat.set(w / (molhado ? 1.2 : 2), d / (molhado ? 1.2 : 2));
+    // madeira (ou piso frio) com um toque da cor do cômodo
+    const base = new T.Color(molhado ? '#e7e5e4' : '#d9b48f').lerp(new T.Color(r.cor || '#eef2f7'), molhado ? 0.55 : 0.3);
+    const m = new T.MeshStandardMaterial({ color: base, map: tex, roughness: molhado ? 0.45 : 0.8 });
+    const piso = new T.Mesh(new T.PlaneGeometry(w, d), m);
+    piso.rotation.x = -Math.PI / 2; piso.position.set(wx((r.x0 + r.x1) / 2), 0.004, wz((r.y0 + r.y1) / 2)); piso.receiveShadow = true;
+    piso.userData = { comodo: r.id }; cena.add(piso); pisos.push(piso);
+    const rt = rotulo(r.nome, 0.42); rt.position.set(piso.position.x, C3_CORTE + 0.55, piso.position.z); cena.add(rt); rotComodos.push(rt);
+  });
+  const baixo = new T.Group(), alto = new T.Group(), teto = new T.Group();
+  cena.add(baixo, alto, teto);
+  const colisores = [];       // caixas no chão (x0, z0, x1, z1) que não dá para atravessar
+  const matParede = [M.parede(), M.parede(), M.topo(), M.parede(), M.parede(), M.parede()];
+  const paredeBox = (g, s, y0, y1, m) => {
+    const comp = (s.j1 - s.j0) * C3_U + C3_ESP, meio = (s.j0 + s.j1) / 2;
+    const me = new T.Mesh(new T.BoxGeometry(s.o === 'v' ? C3_ESP : comp, y1 - y0, s.o === 'v' ? comp : C3_ESP), m || matParede);
+    me.position.set(s.o === 'v' ? wx(s.c) : wx(meio), (y0 + y1) / 2, s.o === 'v' ? wz(meio) : wz(s.c));
+    me.castShadow = true; me.receiveShadow = true; g.add(me); return me;
+  };
+  P.segs.forEach(s => {
+    const x0 = s.o === 'v' ? wx(s.c) - C3_ESP / 2 : wx(s.j0), x1 = s.o === 'v' ? wx(s.c) + C3_ESP / 2 : wx(s.j1);
+    const z0 = s.o === 'v' ? wz(s.j0) : wz(s.c) - C3_ESP / 2, z1 = s.o === 'v' ? wz(s.j1) : wz(s.c) + C3_ESP / 2;
+    if (s.tipo === 'parede') {
+      paredeBox(baixo, s, 0, C3_CORTE); paredeBox(alto, s, C3_CORTE, C3_PE);
+      colisores.push([x0, z0, x1, z1]);
+    } else if (s.tipo === 'janela') {
+      paredeBox(baixo, s, 0, C3_PEITORIL); paredeBox(alto, s, C3_PORTA, C3_PE);
+      const v = paredeBox(alto, s, C3_PEITORIL, C3_PORTA, M.vidro()); v.castShadow = false;
+      v.scale[s.o === 'v' ? 'x' : 'z'] = 0.25;
+      colisores.push([x0, z0, x1, z1]);
+    } else {
+      paredeBox(alto, s, C3_PORTA, C3_PE);
+    }
+  });
+  P.comodos.forEach(r => {
+    const t = new T.Mesh(new T.PlaneGeometry((r.x1 - r.x0) * C3_U, (r.y1 - r.y0) * C3_U), M.branco());
+    t.rotation.x = Math.PI / 2; t.position.set(wx((r.x0 + r.x1) / 2), C3_PE, wz((r.y0 + r.y1) / 2)); teto.add(t);
+  });
+
+  // ── móveis ──
+  const moveisG = new T.Group(); cena.add(moveisG);
+  const porId = {}, rotMoveis = [];
+  const semente = s => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return () => ((h = (h * 1103515245 + 12345) | 0) >>> 0) / 4294967296; };
+  const CORES_LIVRO = ['#ef4444', '#f59e0b', '#10b981', '#3b82f6', '#8b5cf6', '#ec4899', '#14b8a6', '#64748b'];
+  /** Cada móvel é montado com a frente para +z, base no chão, centro em (0, 0). */
+  const montar = {
+    geladeira(g, w, d, h) { caixa(g, w, h, d, M.branco()); caixa(g, w * 0.94, 0.012, 0.01, M.linha(), 0, h * 0.62, d / 2 + 0.002, false); [h * 0.78, h * 0.35].forEach(y => caixa(g, 0.03, 0.28, 0.04, M.inox(), w * 0.36, y, d / 2 + 0.02)); },
+    freezer(g, w, d, h) { caixa(g, w, h, d, M.branco()); caixa(g, w * 0.96, 0.01, d * 0.96, M.linha(), 0, h - 0.06, 0, false); caixa(g, w * 0.3, 0.03, 0.04, M.inox(), 0, h - 0.12, d / 2 + 0.02); },
+    despensa(g, w, d, h) { montar.guardaRoupa(g, w, d, h); },
+    guardaRoupa(g, w, d, h) {
+      caixa(g, w, h, d, M.madeira());
+      const portas = Math.max(2, Math.round(w / 0.5));
+      for (let i = 1; i < portas; i++) caixa(g, 0.008, h * 0.96, 0.008, M.madeiraEsc(), -w / 2 + (w * i) / portas, h * 0.02, d / 2 + 0.002, false);
+      for (let i = 0; i < portas; i++) caixa(g, 0.025, 0.22, 0.03, M.inox(), -w / 2 + (w * (i + 0.5)) / portas + (i % 2 ? -1 : 1) * (w / portas) * 0.32, h * 0.48, d / 2 + 0.015);
+    },
+    armario(g, w, d, h) { caixa(g, w, h - 0.04, d * 0.94, M.madeira()); caixa(g, w + 0.02, 0.04, d, M.pedra(), 0, h - 0.04, 0.01); caixa(g, w * 0.96, 0.008, 0.008, M.madeiraEsc(), 0, h * 0.72, d * 0.47 + 0.003, false); },
+    estante(g, w, d, h) {
+      const r = semente(String(w) + h);
+      [-1, 1].forEach(sx => caixa(g, 0.03, h, d, M.madeira(), sx * (w / 2 - 0.015), 0, 0));
+      caixa(g, w, h, 0.02, M.madeiraEsc(), 0, 0, -d / 2 + 0.01);
+      const n = Math.max(3, Math.round(h / 0.38));
+      for (let i = 0; i <= n; i++) {
+        const y = (h - 0.03) * i / n;
+        caixa(g, w - 0.04, 0.03, d - 0.02, M.madeira(), 0, y, 0.01, false);
+        if (i === n) break;
+        let x = -w / 2 + 0.06;
+        while (x < w / 2 - 0.12) {
+          const lw = 0.03 + r() * 0.04, lh = (h / n) * (0.55 + r() * 0.3);
+          if (r() > 0.16) caixa(g, lw, lh, d * 0.7, mat('livro' + Math.floor(r() * 8), CORES_LIVRO[Math.floor(r() * 8)], { roughness: 0.8 }), x + lw / 2, y + 0.03, 0, false);
+          x += lw + 0.005;
+        }
+      }
+    },
+    banheiro(g, w, d, h) { caixa(g, w, h, d, M.branco()); caixa(g, w + 0.02, 0.03, d, M.pedra(), 0, h, 0); caixa(g, w * 0.9, 0.6, 0.02, M.espelho(), 0, h + 0.35, -d / 2 + 0.02); },
+    gaveta(g, w, d, h) { caixa(g, w, h, d, M.madeira()); for (let i = 1; i < 4; i++) caixa(g, w * 0.94, 0.008, 0.008, M.madeiraEsc(), 0, h * i / 4, d / 2 + 0.003, false); },
+    sapateira(g, w, d, h) { montar.gaveta(g, w, d, h); },
+    outro(g, w, d, h) { caixa(g, w, h, d, M.tecidoClaro()); },
+    cama(g, w, d, h) {
+      caixa(g, w, 0.3, d, M.madeira()); caixa(g, w * 0.97, 0.2, d * 0.95, M.lencol(), 0, 0.3, 0.01);
+      caixa(g, w * 1.0, 0.9, 0.06, M.madeiraEsc(), 0, 0, -d / 2 + 0.03);
+      const np = w > 1.1 ? 2 : 1;
+      for (let i = 0; i < np; i++) caixa(g, (w * 0.8) / np, 0.12, 0.32, M.lencol(), -w * 0.4 + (w * 0.8) / np * (i + 0.5), 0.5, -d / 2 + 0.28);
+      caixa(g, w * 0.99, 0.08, d * 0.58, M.manta(), 0, 0.46, d * 0.2);
+    },
+    sofa(g, w, d, h) {
+      caixa(g, w, 0.42, d, M.tecido()); caixa(g, w, h, d * 0.25, M.tecido(), 0, 0, -d * 0.375);
+      [-1, 1].forEach(sx => caixa(g, 0.16, 0.62, d, M.tecido(), sx * (w / 2 - 0.08), 0, 0));
+      const nc = Math.max(1, Math.round((w - 0.32) / 0.75));
+      for (let i = 0; i < nc; i++) caixa(g, (w - 0.34) / nc - 0.03, 0.12, d * 0.68, M.tecidoClaro(), -w / 2 + 0.17 + ((w - 0.34) / nc) * (i + 0.5), 0.42, d * 0.1);
+    },
+    mesa(g, w, d, h) {
+      caixa(g, w, 0.04, d, M.madeira(), 0, h - 0.04, 0);
+      [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz]) => caixa(g, 0.05, h - 0.04, 0.05, M.madeiraEsc(), sx * (w / 2 - 0.06), 0, sz * (d / 2 - 0.06)));
+      const nc = Math.max(1, Math.floor(w / 0.6));
+      [-1, 1].forEach(sz => { for (let i = 0; i < nc; i++) { const cx2 = -w / 2 + (w / nc) * (i + 0.5); caixa(g, 0.42, 0.45, 0.42, M.madeira(), cx2, 0, sz * (d / 2 + 0.12), true); caixa(g, 0.42, 0.45, 0.04, M.madeira(), cx2, 0.45, sz * (d / 2 + 0.31)); } });
+    },
+    escrivaninha(g, w, d, h) {
+      caixa(g, w, 0.03, d, M.madeira(), 0, h - 0.03, 0);
+      [-1, 1].forEach(sx => caixa(g, 0.03, h - 0.03, d, M.madeira(), sx * (w / 2 - 0.015), 0, 0));
+      caixa(g, 0.34, 0.02, 0.24, M.preto(), 0, h, 0.05); const t = caixa(g, 0.34, 0.22, 0.01, M.tela(), 0, h + 0.01, -0.07); t.rotation.x = -0.25;
+    },
+    rack(g, w, d, h) {
+      caixa(g, w, h, d, M.madeiraEsc());
+      const tw = Math.min(w * 0.85, 1.6), th = tw * 0.58;
+      caixa(g, 0.3, 0.03, 0.2, M.preto(), 0, h, -d * 0.1); caixa(g, 0.05, 0.1, 0.05, M.preto(), 0, h + 0.03, -d * 0.1);
+      caixa(g, tw, th, 0.05, M.tela(), 0, h + 0.12, -d * 0.1);
+    },
+    pia(g, w, d, h) {
+      caixa(g, w, h - 0.04, d * 0.94, M.branco()); caixa(g, w + 0.02, 0.04, d, M.pedra(), 0, h - 0.04, 0.01);
+      const cuba = Math.min(w, d) * 0.6; caixa(g, w > d ? cuba * 1.3 : cuba, 0.01, d > w ? cuba * 1.3 : cuba, M.inox(), 0, h + 0.001, 0, false);
+      cilindro(g, 0.015, 0.015, 0.28, M.inox(), 0, h, -d * 0.38);
+    },
+    fogao(g, w, d, h) {
+      caixa(g, w, h, d, M.inox()); caixa(g, w * 0.98, 0.02, d * 0.98, M.preto(), 0, h, 0);
+      [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz]) => cilindro(g, 0.07, 0.07, 0.02, M.linha(), sx * w * 0.24, h + 0.02, sz * d * 0.24, 14));
+      caixa(g, w * 0.8, h * 0.45, 0.01, M.preto(), 0, h * 0.18, d / 2 + 0.002, false);
+    },
+    lavar(g, w, d, h) { caixa(g, w, h, d, M.branco()); const p = cilindro(g, Math.min(w, h) * 0.3, Math.min(w, h) * 0.3, 0.02, M.vidro(), 0, h * 0.42, d / 2, 28); p.rotation.x = Math.PI / 2; },
+    vaso(g, w, d) {
+      cilindro(g, 0.17, 0.13, 0.4, M.branco(), 0, 0, d * 0.08); caixa(g, Math.min(w, 0.42), 0.38, 0.18, M.branco(), 0, 0.42, -d / 2 + 0.1);
+      cilindro(g, 0.2, 0.2, 0.03, M.branco(), 0, 0.4, d * 0.08);
+    },
+    chuveiro(g, w, d, h) {
+      caixa(g, w, 0.05, d, M.pedra(), 0, 0, 0);
+      const v1 = caixa(g, 0.015, h, d, M.vidro(), -w / 2 + 0.01, 0.05, 0, false); v1.castShadow = false;
+      const v2 = caixa(g, w, h, 0.015, M.vidro(), 0, 0.05, d / 2 - 0.01, false); v2.castShadow = false;
+      cilindro(g, 0.12, 0.12, 0.02, M.inox(), 0, h - 0.1, -d / 2 + 0.25); caixa(g, 0.02, 0.02, 0.25, M.inox(), 0, h - 0.08, -d / 2 + 0.12);
+    },
+    planta(g, w, d) {
+      const r = Math.min(w, d) * 0.28; cilindro(g, r, r * 0.75, 0.38, M.vaso(), 0, 0, 0);
+      [[0, 0.72, 0, r * 1.5], [r * 0.6, 0.95, 0, r * 1.1], [-r * 0.5, 0.9, r * 0.3, r * 1.1], [0, 1.08, -r * 0.3, r]].forEach(([x, y, z, s]) => {
+        const f = new T.Mesh(new T.IcosahedronGeometry(s, 1), M.folha()); f.position.set(x, y, z); f.castShadow = true; g.add(f);
+      });
+    }
+  };
+  const ROT = { s: 0, n: Math.PI, l: Math.PI / 2, o: -Math.PI / 2 };
+  const MARGEM = 0.03;
+  P.moveis.forEach(m => {
+    const tipo = (dados.tiposMovel[m.movel] || dados.tiposMovel.outro);
+    const W = (m.x1 - m.x0) * C3_U - MARGEM * 2, D = (m.y1 - m.y0) * C3_U - MARGEM * 2;
+    const deitado = m.frente === 'l' || m.frente === 'o';
+    const g = new T.Group();
+    (montar[m.movel] || montar.outro)(g, deitado ? D : W, deitado ? W : D, tipo.alt || 0.8);
+    g.rotation.y = ROT[m.frente] || 0;
+    g.position.set(wx((m.x0 + m.x1) / 2), 0, wz((m.y0 + m.y1) / 2));
+    g.traverse(o => { o.userData.movel = m.id; });
+    moveisG.add(g); porId[m.id] = g;
+    if (m.movel !== 'planta') colisores.push([wx(m.x0) + MARGEM, wz(m.y0) + MARGEM, wx(m.x1) - MARGEM, wz(m.y1) - MARGEM]);
+    const l = (dados.locais || []).find(x => x.ID === m.id) || {};
+    const rt = rotulo(tipo.icone + ' ' + m.nome + (l.qtd ? ' · ' + l.qtd : ''), 0.2, !!l.alerta);
+    rt.position.set(g.position.x, (tipo.alt || 0.8) + 0.35, g.position.z); rt.visible = false; rt.userData = { id: m.id, alerta: !!l.alerta };
+    cena.add(rt); rotMoveis.push(rt);
+  });
+  let caixaSel = null;
+  function selecionar(id) {
+    if (caixaSel) { cena.remove(caixaSel); caixaSel.geometry.dispose(); caixaSel = null; }
+    const g = id && porId[id];
+    if (g) { caixaSel = new T.BoxHelper(g, new T.Color(BRAND)); caixaSel.material.depthTest = modo === 'andar'; caixaSel.renderOrder = 9; cena.add(caixaSel); }
+    selId = id || null; atualizarRotulos(); pedir();
+  }
+
+  // ── câmera ──
+  const mem = c3Memoria;
+  let modo = 'vista', selId = S.casaSel || null, hover = null;
+  const V = Object.assign({ az: -0.75, pol: 0.95, raio: tam * 1.25 + 4, ax: 0, az2: 0 }, mem.vista || {});
+  const A = { x: 0, z: 0, yaw: 0, pitch: -0.05 };
+  let anim = null, sujo = true, ultimo = performance.now(), vivo = true;
+  const pedir = () => { sujo = true; };
+  function poseVista() {
+    const p = new T.Vector3(V.ax + V.raio * Math.sin(V.pol) * Math.sin(V.az), V.raio * Math.cos(V.pol), V.az2 + V.raio * Math.sin(V.pol) * Math.cos(V.az));
+    return { pos: p, alvo: new T.Vector3(V.ax, 0.6, V.az2) };
+  }
+  function frente(yaw) { return new T.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)); }
+  function poseAndar() { const p = new T.Vector3(A.x, C3_OLHO, A.z); const f = frente(A.yaw); return { pos: p, alvo: p.clone().add(new T.Vector3(f.x * Math.cos(A.pitch), Math.sin(A.pitch), f.z * Math.cos(A.pitch))) }; }
+  function aplicarPose(p) { cam.position.copy(p.pos); cam.lookAt(p.alvo); }
+  function redimensionar() {
+    const w = el.clientWidth || 1, h = el.clientHeight || 1;
+    renderer.setSize(w, h, false); cam.aspect = w / h;
+    if (modo === 'andar') cam.fov = w < h ? 82 : 68;
+    cam.updateProjectionMatrix(); pedir();
+  }
+  const ro = new ResizeObserver(redimensionar); ro.observe(el);
+
+  function colide(x, z) {
+    for (let i = 0; i < colisores.length; i++) {
+      const c = colisores[i];
+      if (x > c[0] - C3_RAIO && x < c[2] + C3_RAIO && z > c[1] - C3_RAIO && z < c[3] + C3_RAIO) return true;
+    }
+    return false;
+  }
+  function livrePerto(x, z) {
+    if (!colide(x, z)) return [x, z];
+    for (let r = 0.25; r < 4; r += 0.25) for (let a = 0; a < Math.PI * 2; a += Math.PI / 8) { const nx = x + r * Math.cos(a), nz = z + r * Math.sin(a); if (!colide(nx, nz)) return [nx, nz]; }
+    return [x, z];
+  }
+  function comodoEm(x, z) { const gx = x / C3_U + cx, gy = z / C3_U + cy; return P.comodos.find(r => gx >= r.x0 && gx < r.x1 && gy >= r.y0 && gy < r.y1) || null; }
+
+  function atualizarRotulos() {
+    const andar = modo === 'andar';
+    rotComodos.forEach(r => { r.visible = !andar; });
+    rotMoveis.forEach(r => {
+      const id = r.userData.id;
+      if (andar) { const dx = r.position.x - A.x, dz = r.position.z - A.z, d2 = dx * dx + dz * dz; r.visible = d2 > 1.4 && (d2 < 9 || id === selId); r.material.depthTest = true; }
+      else { r.visible = r.userData.alerta || id === selId || id === hover; r.material.depthTest = false; }
+    });
+  }
+  let marcador = null;
+  function telaCheia(sim) {
+    if (sim && !marcador) { marcador = document.createComment('casa 3d'); el.parentNode.insertBefore(marcador, el); document.body.appendChild(el); }
+    else if (!sim && marcador) { if (marcador.parentNode) marcador.parentNode.replaceChild(el, marcador); else el.remove(); marcador = null; }
+  }
+  let timerDica = 0;
+  function aplicarModo() {
+    const andar = modo === 'andar';
+    telaCheia(andar);
+    alto.visible = andar || !!anim; teto.visible = andar && !anim;
+    cena.background = andar ? CEU : FUNDO;
+    el.classList.toggle('imersivo', andar);
+    joy.hidden = !andar; mira.hidden = !andar || toque;
+    hudOnde.hidden = !andar;
+    botoes.innerHTML = andar
+      ? `<button class="btn sm" data-sair>${ic('x')}Sair da casa</button>`
+      : `<button class="btn sm pri" data-entrar>${ic('home')}Entrar na casa</button><button class="btn sm" data-centro title="Centralizar">${ic('refresh')}</button>`;
+    dica.textContent = andar
+      ? (toque ? 'Joystick para andar · arraste para olhar · toque num móvel para abrir' : 'W A S D ou setas para andar · Shift corre · arraste para olhar · clique num móvel para abrir · Esc sai')
+      : (toque ? 'Arraste para girar · pinça para zoom · toque num móvel · dois toques num cômodo para entrar nele' : 'Arraste para girar · botão direito move · roda dá zoom · clique num móvel · dois cliques num cômodo para entrar nele');
+    if (!andar) info.hidden = true;
+    dica.classList.remove('some'); clearTimeout(timerDica);
+    if (andar) timerDica = setTimeout(() => dica.classList.add('some'), 7000);
+    if (caixaSel) caixaSel.material.depthTest = andar;
+    if (andar) atualizarOnde();
+    atualizarRotulos(); redimensionar();
+  }
+  botoes.addEventListener('click', e => {
+    if (e.target.closest('[data-entrar]')) entrar();
+    else if (e.target.closest('[data-sair]')) sair();
+    else if (e.target.closest('[data-centro]')) { V.ax = 0; V.az2 = 0; V.raio = tam * 1.25 + 4; V.pol = 0.95; V.az = -0.75; aplicarPose(poseVista()); pedir(); }
+  });
+
+  function animar(de, para, ms, fim) {
+    anim = { de, para, t0: performance.now(), ms, fim };
+    alto.visible = true;
+  }
+  function entrar(x, z, yaw) {
+    if (anim) return;
+    if (x === undefined) {
+      const e = P.entrada;
+      if (e) {
+        const nx = e.o === 'v' ? e.fora : 0, nz = e.o === 'h' ? e.fora : 0;
+        const px = e.o === 'v' ? wx(e.c) : wx(e.m), pz = e.o === 'h' ? wz(e.c) : wz(e.m);
+        x = px + nx * 1.4; z = pz + nz * 1.4; yaw = Math.atan2(nx, nz);
+      } else {
+        const r = P.comodos[0]; x = wx((r.x0 + r.x1) / 2); z = wz((r.y0 + r.y1) / 2); yaw = V.az;
+      }
+    }
+    [A.x, A.z] = livrePerto(x, z); A.yaw = yaw === undefined ? V.az : yaw; A.pitch = -0.05;
+    mem.vista = Object.assign({}, V);
+    const de = poseVista();
+    modo = 'andar'; cam.fov = (el.clientWidth < el.clientHeight || innerWidth < innerHeight) ? 82 : 68; cam.updateProjectionMatrix();
+    aplicarModo();
+    animar(de, poseAndar(), 1100, () => { teto.visible = true; aplicarModo(); canvas.focus(); });
+  }
+  function sair() {
+    if (anim || modo !== 'andar') return;
+    const de = poseAndar();
+    modo = 'vista'; cam.fov = 45; cam.updateProjectionMatrix();
+    teto.visible = false;
+    aplicarModo(); alto.visible = true;
+    animar(de, poseVista(), 800, () => { alto.visible = false; aplicarModo(); });
+  }
+
+  // ── entrada: mouse, toque, teclado, joystick ──
+  const ptrs = new Map();
+  let arr = null, ultimoToque = { t: 0, x: 0, y: 0 }, ultHover = 0;
+  const ray = new T.Raycaster(), ndc = new T.Vector2();
+  function mirar(cxp, cyp, alvos) {
+    const b = canvas.getBoundingClientRect();
+    ndc.set(((cxp - b.left) / b.width) * 2 - 1, -((cyp - b.top) / b.height) * 2 + 1);
+    ray.setFromCamera(ndc, cam);
+    return ray.intersectObjects(alvos, true)[0] || null;
+  }
+  function tocou(e) {
+    const h = mirar(e.clientX, e.clientY, [moveisG, baixo].concat(modo === 'andar' ? [alto] : []).concat(pisos));
+    const agora = performance.now(), duplo = agora - ultimoToque.t < 380 && Math.hypot(e.clientX - ultimoToque.x, e.clientY - ultimoToque.y) < 24;
+    ultimoToque = { t: agora, x: e.clientX, y: e.clientY };
+    if (!h) return;
+    const id = h.object.userData.movel;
+    if (id) {
+      if (modo === 'andar' && h.distance > 4.5) return;
+      S.casaSel = id; selecionar(id); casaPainel(id);
+      return;
+    }
+    const com = h.object.userData.comodo;
+    if (com && modo === 'vista') {
+      if (duplo) { entrar(h.point.x, h.point.z, V.az); return; }
+      S.casaSel = com; selecionar(null); casaPainel(com);
+    }
+  }
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+  canvas.addEventListener('pointerdown', e => {
+    if (anim) return;
+    canvas.setPointerCapture(e.pointerId);
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    arr = { x0: e.clientX, y0: e.clientY, t0: performance.now(), mexeu: false, pan: e.button === 2 || e.shiftKey && modo === 'vista' };
+  });
+  canvas.addEventListener('pointermove', e => {
+    const p = ptrs.get(e.pointerId);
+    if (!p) {
+      // passar o mouse: mostra o nome do móvel
+      if (modo === 'vista' && e.pointerType === 'mouse' && performance.now() - ultHover > 50) {
+        ultHover = performance.now();
+        const h = mirar(e.clientX, e.clientY, [moveisG]);
+        const id = h ? h.object.userData.movel : null;
+        canvas.style.cursor = id ? 'pointer' : 'grab';
+        if (id !== hover) { hover = id; atualizarRotulos(); pedir(); }
+      }
+      return;
+    }
+    const dx = e.clientX - p.x, dy = e.clientY - p.y;
+    p.x = e.clientX; p.y = e.clientY;
+    if (arr && Math.hypot(e.clientX - arr.x0, e.clientY - arr.y0) > 6) arr.mexeu = true;
+    if (ptrs.size === 2 && modo === 'vista') {
+      const [a, b] = Array.from(ptrs.values());
+      const dist = Math.hypot(a.x - b.x, a.y - b.y);
+      if (arr.dist) V.raio = Math.min(tam * 4 + 10, Math.max(2.5, V.raio * arr.dist / Math.max(1, dist)));
+      arr.dist = dist; arr.mexeu = true;
+    } else if (modo === 'vista') {
+      if (arr.pan) {
+        const k = V.raio * 0.0016, s = Math.sin(V.az), c = Math.cos(V.az);
+        V.ax -= (dx * c - dy * s) * k; V.az2 -= (-dx * s - dy * c) * k;
+        const lim = tam; V.ax = Math.max(-lim, Math.min(lim, V.ax)); V.az2 = Math.max(-lim, Math.min(lim, V.az2));
+      } else { V.az -= dx * 0.006; V.pol = Math.max(0.12, Math.min(1.42, V.pol - dy * 0.005)); }
+    } else {
+      A.yaw += dx * 0.0042 * (toque ? 1.25 : 1); A.pitch = Math.max(-1.25, Math.min(1.1, A.pitch + dy * 0.0036 * (toque ? 1.25 : 1)));
+    }
+    if (modo === 'vista') aplicarPose(poseVista());
+    pedir();
+  });
+  const solta = e => {
+    if (!ptrs.has(e.pointerId)) return;
+    ptrs.delete(e.pointerId);
+    if (arr && !arr.mexeu && ptrs.size === 0 && performance.now() - arr.t0 < 450 && e.type === 'pointerup') tocou(e);
+    if (ptrs.size === 0) arr = null; else if (arr) arr.dist = 0;
+  };
+  canvas.addEventListener('pointerup', solta);
+  canvas.addEventListener('pointercancel', solta);
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    if (modo === 'vista') { V.raio = Math.min(tam * 4 + 10, Math.max(2.5, V.raio * Math.exp(e.deltaY * 0.0012))); aplicarPose(poseVista()); pedir(); }
+  }, { passive: false });
+
+  const teclas = {};
+  const tecla = e => {
+    if (!vivo || modo !== 'andar' || /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) return;
+    if (document.querySelector('.modal-bg, .sheet')) return;
+    if (e.type === 'keydown' && e.key === 'Escape') { sair(); return; }
+    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if (['w', 'a', 's', 'd', 'q', 'e', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Shift'].indexOf(k) < 0) return;
+    teclas[k] = e.type === 'keydown';
+    e.preventDefault();
+  };
+  window.addEventListener('keydown', tecla);
+  window.addEventListener('keyup', tecla);
+  const limparTeclas = () => Object.keys(teclas).forEach(k => { teclas[k] = false; });
+  window.addEventListener('blur', limparTeclas);
+
+  const J = { x: 0, y: 0, id: null };
+  const joyKnob = joy.querySelector('i');
+  const joyMove = e => {
+    const b = joy.getBoundingClientRect(), r = b.width / 2;
+    let x = (e.clientX - b.left - r) / r, y = (e.clientY - b.top - r) / r;
+    const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; }
+    J.x = x; J.y = y; joyKnob.style.transform = `translate(${x * r * 0.6}px, ${y * r * 0.6}px)`;
+  };
+  joy.addEventListener('pointerdown', e => { e.stopPropagation(); J.id = e.pointerId; joy.setPointerCapture(e.pointerId); joyMove(e); });
+  joy.addEventListener('pointermove', e => { if (e.pointerId === J.id) joyMove(e); });
+  const joySolta = e => { if (e.pointerId !== J.id) return; J.id = null; J.x = J.y = 0; joyKnob.style.transform = ''; };
+  joy.addEventListener('pointerup', joySolta); joy.addEventListener('pointercancel', joySolta);
+
+  // ── laço ──
+  let ondeAntes = '';
+  function atualizarOnde() {
+    const r = comodoEm(A.x, A.z), onde = r ? r.nome : 'Lá fora';
+    if (onde !== ondeAntes) { ondeAntes = onde; hudOnde.textContent = onde; }
+  }
+  function passo(agora) {
+    if (!vivo) return;
+    if (!canvas.isConnected || (marcador && !marcador.isConnected)) { fechar(); return; }
+    requestAnimationFrame(passo);
+    const dt = Math.min(0.1, (agora - ultimo) / 1000); ultimo = agora;
+    if (anim) {
+      let t = Math.min(1, (agora - anim.t0) / anim.ms); const k = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+      cam.position.lerpVectors(anim.de.pos, anim.para.pos, k);
+      cam.lookAt(new T.Vector3().lerpVectors(anim.de.alvo, anim.para.alvo, k));
+      sujo = true;
+      if (t >= 1) { const f = anim.fim; anim = null; f && f(); if (modo === 'vista') aplicarPose(poseVista()); else aplicarPose(poseAndar()); }
+    } else if (modo === 'andar') {
+      let fwd = (teclas.w || teclas.ArrowUp ? 1 : 0) - (teclas.s || teclas.ArrowDown ? 1 : 0) - J.y;
+      let lat = (teclas.d ? 1 : 0) - (teclas.a ? 1 : 0) + J.x;
+      const giro = (teclas.ArrowLeft || teclas.q ? 1 : 0) - (teclas.ArrowRight || teclas.e ? 1 : 0);
+      if (giro) { A.yaw += giro * dt * 1.9; sujo = true; }
+      const m = Math.hypot(fwd, lat);
+      if (m > 0.05) {
+        if (m > 1) { fwd /= m; lat /= m; }
+        const v = (teclas.Shift ? 3.2 : 1.6) * dt, f = frente(A.yaw), rx = -f.z, rz = f.x;
+        const nx = A.x + (f.x * fwd + rx * lat) * v, nz = A.z + (f.z * fwd + rz * lat) * v;
+        const lim = tam / 2 + 6;
+        if (!colide(nx, A.z) && Math.abs(nx) < lim) A.x = nx;
+        if (!colide(A.x, nz) && Math.abs(nz) < lim) A.z = nz;
+        sujo = true;
+      }
+      if (sujo) { aplicarPose(poseAndar()); atualizarRotulos(); atualizarOnde(); }
+    }
+    if (sujo) { sujo = false; if (caixaSel) caixaSel.update(); renderer.render(cena, cam); }
+  }
+  function fechar() {
+    if (!vivo) return;
+    vivo = false;
+    if (modo === 'vista') mem.vista = Object.assign({}, V);
+    mem.andar = modo === 'andar' && !anim ? { A: Object.assign({}, A), t: Date.now(), info: !info.hidden } : null;
+    ro.disconnect();
+    window.removeEventListener('keydown', tecla); window.removeEventListener('keyup', tecla); window.removeEventListener('blur', limparTeclas);
+    cena.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) [].concat(o.material).forEach(m => { if (m.map) m.map.dispose(); m.dispose(); }); });
+    Object.values(TEX).forEach(t => t.dispose());
+    renderer.dispose();
+    try { renderer.forceContextLoss(); } catch (e) { /* */ }
+    clearTimeout(timerDica);
+    el.classList.remove('imersivo');
+    if (marcador) { if (marcador.parentNode) marcador.parentNode.replaceChild(el, marcador); else el.remove(); marcador = null; }
+    if (c3Atual && c3Atual.fechar === fechar) c3Atual = null;
+  }
+  function casaPainel(id) {
+    if (modo === 'andar') { info.hidden = false; info.innerHTML = ''; }
+    painelLocal(id);
+    if (modo === 'andar') info.insertAdjacentHTML('afterbegin', `<button class="btn sm ghost" data-fechar style="float:right;margin:-6px -6px 0 0" aria-label="Fechar">${ic('x')}</button>`);
+  }
+  info.addEventListener('click', e => { if (e.target.closest('[data-fechar]')) { info.hidden = true; selecionar(null); } });
+
+  // voltou de um redesenho (ex.: salvou um item andando pela casa): continua onde estava
+  const volta = mem.andar && Date.now() - mem.andar.t < 10000 ? mem.andar : null;
+  mem.andar = null;
+  if (volta) { Object.assign(A, volta.A); modo = 'andar'; cam.fov = (el.clientWidth < el.clientHeight || innerWidth < innerHeight) ? 82 : 68; cam.updateProjectionMatrix(); }
+  aplicarModo();
+  aplicarPose(modo === 'andar' ? poseAndar() : poseVista());
+  if (selId && porId[selId]) selecionar(selId);
+  if (volta && volta.info && selId) casaPainel(selId);
+  requestAnimationFrame(passo);
+  return {
+    fechar, selecionar,
+    info: () => (modo === 'andar' && !info.hidden ? info : null),
+    fecharInfo: () => { info.hidden = true; },
+    /** onde um móvel aparece na tela (para testes e atalhos) */
+    ponto: id => { const g = porId[id]; if (!g) return null; const v = g.position.clone(); v.y = 0.5; v.project(cam); const b = canvas.getBoundingClientRect(); return { x: b.left + (v.x + 1) / 2 * b.width, y: b.top + (1 - v.y) / 2 * b.height }; },
+    entrar, sair, estado: () => ({ modo, A: Object.assign({}, A), V: Object.assign({}, V), colisores: colisores.length, moveis: P.moveis.length })
+  };
+}
+</script>

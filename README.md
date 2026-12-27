@@ -110,7 +110,7 @@ Projeto pessoal feito com **engenharia de prompt**: o código foi escrito em par
 - **Assistente (Lumi)**: lança por texto ou responde perguntas com os seus dados (Gemini; se o Google aposentar o modelo, o app passa sozinho para o seguinte). Sem a chave, responde com as dicas automáticas. **Resumo da manhã** por e-mail e/ou Telegram (saldo, contas, agenda, remédios, tarefas, alertas). **Bot no Telegram**: mesmos lançamentos por mensagem, `/resumo`, `/saldo`, `/contas`, `/tarefas`; só o seu chat é atendido.
 
 ### 🏡 Casa & carro · 👕 Guarda-roupa · 📚 Livros · 🧳 Lugares & viagens
-- **Mapa da casa (sandbox)**: desenhe os cômodos e arraste os móveis (geladeira, armário, despensa, estante, guarda-roupa…) num grid; tem uma planta pronta para começar. Tocar num móvel mostra o que tem dentro.
+- **Casa em 3D**: a planta desenhada no grid 2D (cômodos, móveis, portas e janelas; 1 quadrado = 0,5 m) vira uma casa 3D. Dá para ver de cima (girar, zoom) e **entrar e andar dentro** em primeira pessoa: WASD/setas no PC, joystick no celular, sem atravessar paredes nem móveis. Sem porta cadastrada, o app abre passagens entre cômodos vizinhos e uma entrada na sala. Tocar num móvel (geladeira, armário, estante…) mostra o que tem dentro; tem planta pronta e móveis de decoração (cama, sofá, mesa, rack com TV, pia, fogão, box…).
 - **Inventário com previsão**: cada item tem a quantidade em casa, o tamanho (g, ml, L, un.), o preço (com preço por kg/L), a validade e uma foto. “Abri” e “Acabou” medem quanto cada um dura (média das últimas 5 vezes); com isso o app prevê quando vai acabar e **põe na lista de compras antes de faltar**. Comprar pela lista soma no estoque sozinho. Também por texto: “acabou o leite”, “abri o shampoo”.
 - **Guarda-roupa com fotos** (a miniatura é reduzida no navegador) e **look do dia**: “não sei o que vestir” → o Lumi pergunta para onde você vai e monta o look com as suas peças, pela ocasião, pelo clima da sua cidade e pelo que você usou há pouco; “Outro” troca as peças. Mostra as peças paradas há 6 meses.
 - **Livros**: lendo, quero ler, lidos e emprestados; ritmo de leitura, previsão de término e meta do ano.
@@ -121,6 +121,13 @@ Projeto pessoal feito com **engenharia de prompt**: o código foi escrito em par
 - Design próprio em CSS (tokens, claro/escuro, mobile com barra inferior), ícones SVG desenhados para o app, esqueletos de carregamento, barra de progresso, botões com carregando, gráficos animados e transição entre telas.
 - **Ctrl+K**: busca de telas e lançamento rápido de qualquer lugar.
 - **Lumi**, o mascote do app: personagem 3D (Three.js/WebGL, com versão SVG se o 3D não abrir) que acompanha o cursor, comemora, fica triste com erro, “pensa” enquanto carrega, dorme quando você some, dá uma dica por tela e abre a conversa num clique.
+
+### 📱 App no PC e no celular
+- **Windows (.exe) e Android (.apk)** feitos com Tauri 2, gerados de graça no GitHub Actions a cada mudança (aba Releases).
+- **Local-first:** os dados ficam num SQLite no aparelho e o app funciona sem internet. O mesmo núcleo do Apps Script roda num Web Worker, então a tela nunca trava.
+- **Sincronização com o seu servidor** (o Apps Script, que continua rodando sozinho a rotina diária, o resumo da manhã e o Telegram): a edição mais recente vence por linha, exclusões viram “lápides” e restaurar um backup faz os aparelhos baixarem tudo de novo. Linhas geradas sozinhas (contas fixas, parcelas, previsão de salário) têm ID fixo, então não duplicam.
+- **Entrar sem senha:** um código de 6 dígitos chega no e-mail do dono do servidor; cada aparelho recebe um token (o servidor guarda só o hash) e pode ser desconectado na lista de aparelhos.
+- Cotações, clima, IA e Google Agenda passam pelo servidor: o aparelho não guarda chave de nada.
 
 ### ⏰ Rotina diária (gatilho do Apps Script)
 Uma vez por dia (padrão 19h, depois do fechamento da B3) a rotina:
@@ -177,6 +184,7 @@ Projeto-Life_PROMPT-IA/
 │   ├── 24_SvcExtras.js  casos de uso das funções novas + resumo da manhã
 │   ├── 25_Casa.js       estoque e previsão de consumo, look, rodízio, custo/checklist de viagem, ritmo de leitura (puro)
 │   ├── 26_SvcCasa.js    casos de uso de casa, roupas, livros, carro, lugares e viagens; fotos e clima
+│   ├── 27_Sync.js       sincronização entre aparelhos e servidor (a mais recente vence, lápides, época) (puro)
 │   ├── 30_Api.js        Api.call(acao, payload): única porta da interface
 │   ├── 90_WebApp.js     doGet (template + include) e api() com LockService   ┐
 │   ├── 91_DbSheets.js   Db sobre Google Sheets                                │
@@ -184,7 +192,8 @@ Projeto-Life_PROMPT-IA/
 │   ├── 93_Ai.js         assistente e feedback de ideias (Gemini)              │ servidor
 │   ├── 94_Servidor.js   Http (UrlFetchApp.fetchAll), Kv (CacheService),       │
 │   │                    Google Agenda, anexos no Drive, rotina diária,        │
-│   │                    resumo da manhã e bot do Telegram                     ┘
+│   │                    resumo da manhã e bot do Telegram                     │
+│   ├── 95_Remoto.js     doPost dos apps: login por código, token, sync, proxy  ┘
 │   ├── Index.html       casca da página (inclui os arquivos abaixo)
 │   ├── ui_css.html      design system (tokens, claro/escuro, mobile-first, animações)
 │   ├── ui_icons.html    ícones SVG do app
@@ -197,8 +206,12 @@ Projeto-Life_PROMPT-IA/
 │   ├── ui_vida.html     Metas, Hábitos, Tarefas, Compras, Agenda, Documentos, Notas, Assistente, Módulos
 │   ├── ui_extras.html   telas das funções novas (extrato, cartões, orçamento, HE, IR, comparar, revisão…)
 │   ├── ui_casa.html     mapa da casa, inventário, carro, guarda-roupa, livros, lugares e viagens
+│   ├── ui_casa3d.html   a casa em 3D (Three.js): ver de cima e andar dentro
+│   ├── ui_app.html      tela “Servidor & sincronização” (só no app do PC e do celular)
 │   └── ui_lumi.html     o mascote Lumi (3D + SVG) e o chat flutuante
-├── dev/                 Db em memória, Http gravado/real, seed (dados fictícios), preview, importadores de planilha
+├── app/                 app do PC e do celular: web/ (núcleo no Worker + SQLite), src-tauri/ (Tauri 2), ícone
+├── .github/workflows/   apps.yml: testes → .exe e .apk → release
+├── dev/                 Db em memória, Http gravado/real, seed (dados fictícios), preview, build do app, importadores de planilha
 ├── dados/               backups gerados e cotações gravadas (só no PC, fora do Git)
 └── tests/               testes em Node (node:test)
 ```
@@ -215,7 +228,7 @@ Projeto-Life_PROMPT-IA/
 | `Http` (internet) | `UrlFetchApp` | respostas gravadas |
 | `Kv` (cache) | `CacheService` | memória |
 
-Por isso o mesmo código roda no Apps Script, nos testes em Node e no navegador (preview).
+Por isso o mesmo código roda no Apps Script, nos testes em Node, no navegador (preview) e no app do PC e do celular (Db em memória gravando no SQLite, Http pelo servidor).
 
 **Banco** (planilha `DB_Life`, uma aba por tabela):
 - `CFG`;
@@ -225,7 +238,8 @@ Por isso o mesmo código roda no Apps Script, nos testes em Node e no navegador 
 - planos e ideias: `PLAN_Planos`, `IDEIAS`;
 - vida: `METAS`, `HAB_Habitos`, `HAB_Registros`, `SAU_Medidas`, `DOC_Itens`, `NOTAS`, `LIFE_Itens` (tarefas, compras, remédios, consultas), `COMP_Precos`;
 - casa: `CASA_Locais` (cômodos e móveis do mapa), `CASA_Itens`, `CASA_Eventos` (abriu, acabou, entrou), `ROUPAS`, `LIVROS`, `LUGARES`, `VIAGENS`, `FOTOS` (miniaturas);
-- `AI_Log`.
+- `AI_Log`;
+- sincronização: toda tabela tem `SyncEm` (quando e de qual aparelho veio a edição) e `SyncSeq` (ordem no servidor); `SYNC_Excluidos` guarda as exclusões por 60 dias.
 
 As colunas estão em [`src/01_Schema.js`](src/01_Schema.js) e são lidas pelo nome do cabeçalho. Aba ou coluna nova no schema é criada sozinha na primeira leitura (`setupLife()` faz o mesmo e formata).
 
@@ -236,10 +250,11 @@ As colunas estão em [`src/01_Schema.js`](src/01_Schema.js) e são lidas pelo no
 ### Desenvolver no PC
 ```bash
 cd Projeto-Life_PROMPT-IA
-npm test              # 114 testes: salário, impostos, benefícios, quant, carteira, crédito, extrato, cartão, IR, casa, look, rodízio, viagens, comandos…
+npm test              # 122 testes: salário, impostos, benefícios, quant, carteira, crédito, extrato, cartão, IR, casa, casa 3D, look, rodízio, viagens, sincronização, login, comandos…
 npm run importar      # converte uma planilha de folha (.xlsx) num backup do Life em dados/
 npm run importar:contas  # converte uma planilha de contas (.xlsx) num backup em dados/ (modo mesclar)
 npm run preview       # gera dist/preview.html: abra no navegador
+node dev/build-app.js # gera app/dist/index.html (a tela do app; o .exe e o .apk saem no GitHub Actions)
 ```
 O preview roda o app inteiro no navegador:
 - sem backup em `dados/`, tudo vem de **exemplos fictícios** (`dev/seed.js`);
@@ -265,6 +280,11 @@ Testes que usam dados reais ficam em arquivos `*.local.test.js`, que o Git ignor
 5. No app, em **Investimentos → Rotina diária → Ligar**, escolha o horário e se quer o e-mail.
 6. (Opcional) **Assistente → Resumo da manhã**: ligue, escolha a hora e se vai por e-mail e/ou Telegram.
 7. (Opcional) **Assistente → Telegram**: crie um bot no @BotFather, cole o token e mande `/start CÓDIGO` para o bot. O token fica nas propriedades do script; um gatilho busca as mensagens a cada 1–30 min (o app é só seu, então não há webhook).
+
+### App no PC e no celular
+1. Publique o web app com acesso **Qualquer pessoa** (os dados continuam protegidos: sem o código do e-mail, ninguém entra).
+2. Baixe na aba **Releases** do GitHub: `Life-android.apk` no celular (permita instalar de fontes desconhecidas) e `Life-instalador-windows.exe` ou `Life-portatil-windows.exe` no PC.
+3. No app, **Conectar ao meu servidor**: cole o link que termina em `/exec` e digite o código que chega no seu e-mail. O app baixa tudo e passa a sincronizar sozinho.
 
 ### Primeiro uso
 1. **Módulos → Backup → Importar arquivo…**: escolha `dados/dados-reais.json` (modo substituir). Entram o ponto e toda a configuração do salário.

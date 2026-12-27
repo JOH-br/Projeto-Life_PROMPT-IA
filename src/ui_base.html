@@ -149,7 +149,7 @@ function revalidar(k, acao, payload, viewNaHora) {
 
 /** Modal aberto ou campo em edição: não redesenha por baixo do usuário. */
 function ocupado() {
-  if (document.querySelector('.modal-bg, .sheet')) return true;
+  if (document.querySelector('.modal-bg, .sheet, .c3.imersivo')) return true;   // andando pela casa em 3D também
   const a = document.activeElement;
   return !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.closest('#main'));
 }

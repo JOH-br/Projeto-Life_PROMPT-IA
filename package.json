@@ -3,7 +3,7 @@
   "private": true,
   "description": "Life — sistema pessoal (Google Apps Script + Sheets)",
   "scripts": {
-    "test": "node --test tests/",
+    "test": "node --test \"tests/*.test.js\"",
     "importar": "node dev/importar-planilha.js",
     "preview": "node dev/build-preview.js",
     "push": "npm test && clasp push",

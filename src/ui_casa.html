@@ -132,7 +132,7 @@ function nomeLocalCasa(id) {
   return (pai ? pai.Nome + ' › ' : '') + l.Nome;
 }
 function opcoesLocal(vazio) {
-  const ls = (CASA ? CASA.locais : []).slice().sort((a, b) => nomeLocalCasa(a.ID).localeCompare(nomeLocalCasa(b.ID)));
+  const ls = (CASA ? CASA.locais : []).filter(l => !((CASA.tiposMovel || {})[l.Movel] || {}).estrutura).slice().sort((a, b) => nomeLocalCasa(a.ID).localeCompare(nomeLocalCasa(b.ID)));
   return [['', vazio || '— sem lugar —']].concat(ls.map(l => [l.ID, (l.Tipo === 'movel' ? '   ' : '') + nomeLocalCasa(l.ID)]));
 }
 
@@ -146,15 +146,31 @@ function vCasaMapa() {
     return;
   }
   const r = CASA.resumo;
+  const tem3d = c3Suporta() && !!CASA.planta;
+  const vista = S.mapaEditar || !tem3d ? '2d' : (S.casaVista || '3d');
+  const dica = S.mapaEditar ? 'Arraste para mover; o canto azul muda o tamanho; toque duas vezes para editar. Porta e janela: coloque o móvel em cima da linha da parede.' : vista === '2d' ? 'Toque num móvel para ver o que tem dentro.' : '';
   el.innerHTML = `<div class="row between wrap" style="margin-bottom:10px">
-      <div class="row wrap">${r.acabando ? `<span class="chip alerta" style="cursor:pointer" onclick="S.casaTab='itens';render()">${r.acabando} acabando</span>` : ''}${r.vencendo ? `<span class="chip alerta">${r.vencendo} vencendo</span>` : ''}<span class="muted small">${S.mapaEditar ? 'Arraste para mover; o canto azul muda o tamanho; toque duas vezes para editar.' : 'Toque num móvel para ver o que tem dentro.'}</span></div>
-      <div class="row wrap"><button class="btn sm ${S.mapaEditar ? 'pri' : ''}" onclick="S.mapaEditar=!S.mapaEditar;vCasaMapa()">${ic('edit')}${S.mapaEditar ? 'Pronto' : 'Editar mapa'}</button>
+      <div class="row wrap">${r.acabando ? `<span class="chip alerta" style="cursor:pointer" onclick="S.casaTab='itens';render()">${r.acabando} acabando</span>` : ''}${r.vencendo ? `<span class="chip alerta">${r.vencendo} vencendo</span>` : ''}${dica ? `<span class="muted small">${dica}</span>` : ''}</div>
+      <div class="row wrap">${!S.mapaEditar && tem3d ? `<div class="seg-btn" role="group" aria-label="Ver em"><button class="${vista === '3d' ? 'on' : ''}" onclick="S.casaVista='3d';vCasaMapa()">3D</button><button class="${vista === '2d' ? 'on' : ''}" onclick="S.casaVista='2d';vCasaMapa()">2D</button></div>` : ''}
+        <button class="btn sm ${S.mapaEditar ? 'pri' : ''}" onclick="casaEditar()">${ic('edit')}${S.mapaEditar ? 'Pronto' : 'Editar planta'}</button>
         ${S.mapaEditar ? `<button class="btn sm" onclick="novoLocal('comodo')">+ Cômodo</button><button class="btn sm" onclick="novoLocal('movel')">+ Móvel</button>` : ''}</div></div>
     <div class="casa-grid" id="casa-grid">
-      <div class="mapa-wrap"><svg class="mapa ${S.mapaEditar ? 'editar' : ''}" id="mapa"></svg></div>
-      <div class="card" id="casa-painel"><div class="muted small">${S.mapaEditar ? 'Modo edição.' : 'Escolha um cômodo ou móvel no mapa.'}</div></div></div>`;
-  desenhaMapa();
+      ${vista === '3d' ? '<div class="c3" id="c3"></div>' : `<div class="mapa-wrap"><svg class="mapa ${S.mapaEditar ? 'editar' : ''}" id="mapa"></svg></div>`}
+      <div class="card" id="casa-painel"><div class="muted small">${S.mapaEditar ? 'Modo edição.' : vista === '3d' ? 'Toque num móvel para ver o que tem dentro, ou entre na casa.' : 'Escolha um cômodo ou móvel no mapa.'}</div></div></div>`;
+  if (vista === '3d') c3Abrir($('#c3'));
+  else { if (c3Atual) c3Atual.fechar(); desenhaMapa(); }
   if (S.casaSel && !S.mapaEditar) painelLocal(S.casaSel);
+}
+/** Editar planta (2D) ↔ pronto (volta para o 3D com a planta nova do servidor). */
+function casaEditar() {
+  if (S.mapaEditar) { S.mapaEditar = false; limparCache(); render(); }
+  else { S.mapaEditar = true; vCasaMapa(); }
+}
+/** Escolhe um cômodo/móvel no painel: marca no 2D e no 3D. */
+function casaSelecionar(id) {
+  S.casaSel = id; desenhaMapa();
+  if (c3Atual) c3Atual.selecionar(id);
+  painelLocal(id);
 }
 function desenhaMapa() {
   const svg = $('#mapa');
@@ -230,17 +246,22 @@ let mapaQuadro = 0;
 function desenhaMapaRapido() { if (mapaQuadro) return; mapaQuadro = requestAnimationFrame(() => { mapaQuadro = 0; desenhaMapa(); }); }
 
 function painelLocal(id) {
-  const el = $('#casa-painel');
+  const el = (c3Atual && c3Atual.info()) || $('#casa-painel');
   const l = CASA.locais.find(x => x.ID === id);
   if (!el || !l) return;
   if (l.Tipo === 'comodo') {
     const moveis = CASA.locais.filter(x => x.Pai === id);
     el.innerHTML = `<div class="row between"><h2 style="margin:0">${esc(l.Nome)}</h2><button class="btn sm ghost" onclick="editarLocal('${l.ID}')">${ic('edit')}</button></div>
-      ${moveis.length ? `<div class="list" style="margin-top:8px">${moveis.map(m => `<div class="item click" onclick="S.casaSel='${m.ID}';desenhaMapa();painelLocal('${m.ID}')"><span>${(CASA.tiposMovel[m.Movel] || {}).icone || '📦'} ${esc(m.Nome)}</span><span class="muted small">${m.qtd || 0} item(ns)</span></div>`).join('')}</div>` : '<p class="muted small">Sem móveis. Use “Editar mapa → + Móvel”.</p>'}`;
+      ${moveis.length ? `<div class="list" style="margin-top:8px">${moveis.map(m => `<div class="item click" onclick="casaSelecionar('${m.ID}')"><span>${(CASA.tiposMovel[m.Movel] || {}).icone || '📦'} ${esc(m.Nome)}</span><span class="muted small">${m.qtd || 0} item(ns)</span></div>`).join('')}</div>` : '<p class="muted small">Sem móveis. Use “Editar mapa → + Móvel”.</p>'}`;
     return;
   }
   const itens = CASA.itens.filter(i => i.LocalID === id);
   const tipo = CASA.tiposMovel[l.Movel] || CASA.tiposMovel.outro;
+  if (tipo.estrutura) {
+    el.innerHTML = `<div class="row between"><h2 style="margin:0">${tipo.icone} ${esc(l.Nome)}</h2><button class="btn sm ghost" onclick="editarLocal('${l.ID}')">${ic('edit')}</button></div>
+      <p class="muted small">No 3D vira uma abertura na parede onde ela estiver. Em “Editar planta”, deixe em cima da linha entre os cômodos (ou na borda da casa).</p>`;
+    return;
+  }
   const atalhos = l.Movel === 'guardaRoupa' || l.Movel === 'sapateira' ? `<button class="btn sm" onclick="go('roupas')">${ic('shirt')}Ver roupas</button>` : l.Movel === 'estante' ? `<button class="btn sm" onclick="go('livros')">${ic('book')}Ver livros</button>` : '';
   el.innerHTML = `<div class="row between"><h2 style="margin:0">${tipo.icone} ${esc(l.Nome)}</h2><button class="btn sm ghost" onclick="editarLocal('${l.ID}')">${ic('edit')}</button></div>
     <div class="muted small">${esc(nomeLocalCasa(l.Pai ? l.Pai : '') || 'sem cômodo')}</div>

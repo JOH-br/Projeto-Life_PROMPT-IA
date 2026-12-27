@@ -72,7 +72,7 @@ Object.assign(Svc, {
     Db.all('LIVROS').filter(l => l.LocalID).forEach(l => { contagem[l.LocalID] = (contagem[l.LocalID] || 0) + 1; });
     return {
       hoje, locais: locais.map(l => Object.assign({}, l, { qtd: contagem[l.ID] || 0, alerta: itens.some(i => i.LocalID === l.ID && i.sit.status !== 'ok') })),
-      itens, tiposMovel: TIPOS_MOVEL, unidades: UNIDADES_CASA, categorias: CATEGORIAS_CASA,
+      itens, tiposMovel: TIPOS_MOVEL, unidades: UNIDADES_CASA, categorias: CATEGORIAS_CASA, planta: Casa.planta3d(locais),
       resumo: { total: itens.length, acabando: itens.filter(i => i.sit.comprar).length, vencendo: itens.filter(i => i.sit.status === 'vencendo').length, foraDaLista: itens.filter(i => i.sit.comprar && !i.naLista).length }
     };
   },
