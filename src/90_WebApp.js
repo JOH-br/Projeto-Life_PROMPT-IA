@@ -39,7 +39,11 @@ const API_TTL = { 'dividas.listar': 3600, 'credito.listar': 3600, 'credito.amort
  * Chamado pela interface: google.script.run.api(acao, payloadJson).
  * Trafega JSON em texto para não depender da serialização do google.script.run.
  */
-function api(acao, payloadJson) {
+function api(acao, payloadJson, token) {
+  const ap = Remoto.validar(token);
+  if (!ap) return JSON.stringify({ ok: false, auth: true, erro: 'Entre com o código enviado ao seu e-mail.' });
+  if (acao === 'aparelhos') return JSON.stringify({ ok: true, data: Remoto.aparelhos(ap) });
+  if (acao === 'aparelhos.revogar') return JSON.stringify({ ok: true, data: Remoto.revogar((payloadJson ? JSON.parse(payloadJson) : {}).id) });
   const payload = payloadJson ? JSON.parse(payloadJson) : {};
   const leitura = API_LEITURA_PURA[acao] || API_LEITURA_COM_LOCK[acao];
   let chave = null;

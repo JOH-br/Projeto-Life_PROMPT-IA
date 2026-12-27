@@ -247,6 +247,7 @@ function rotinaDiariaLife() {
   if (!lock.tryLock(60000)) return;
   try {
     const r = Svc.rotinaDiaria();
+    try { Sync.limparLapides(); } catch (e) { /* não derruba a rotina */ }
     Db.flush();
     if (Db.sujo()) subirVersaoDados_();   // telas abertas pegam a foto e os alertas novos
     if (Db.cfg('rotinaEmail', false)) enviarResumoDiario_(r);

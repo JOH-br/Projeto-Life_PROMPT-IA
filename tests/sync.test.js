@@ -224,6 +224,25 @@ test('login por código: e-mail para o dono, tentativas, token, revogar e limite
   assert.match(atender({ acao: 'auth.codigo', payload: {} }).erro || '', /Muitos códigos/);
 });
 
+test('web app público: manutenção (setup, apagar tudo) só o dono, pelo editor', () => {
+  const vm = require('vm'), fs = require('fs');
+  let tocou = 0;
+  const ctx = vm.createContext({
+    Session: { getActiveUser: () => ({ getEmail: () => '' }), getEffectiveUser: () => ({ getEmail: () => 'dono.exemplo@exemplo.com' }) },
+    PropertiesService: { getScriptProperties: () => { tocou++; return { getProperty: () => null }; } },
+    SpreadsheetApp: { openById: () => { tocou++; throw new Error('não devia abrir'); } }, SCHEMA_COLS: {}
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/92_Setup.js'), 'utf8'), ctx);
+  assert.throws(() => ctx.resetarDadosLife(), /Só o dono/, 'visitante anônimo');
+  assert.throws(() => ctx.setupLife(), /Só o dono/);
+  ctx.Session.getActiveUser = () => ({ getEmail: () => 'dono.exemplo@exemplo.com' }); ctx.Session.getEffectiveUser = () => ({ getEmail: () => 'x' });
+  assert.throws(() => ctx.resetarDadosLife(), /Só o dono/, 'outra conta');
+  ctx.Session.getEffectiveUser = () => ({ getEmail: () => 'dono.exemplo@exemplo.com' });
+  assert.equal(tocou, 0, 'nada da planilha foi tocado');
+  ctx.Session.getActiveUser = () => ({ getEmail: () => 'dono.exemplo@exemplo.com' });
+  assert.throws(() => ctx.resetarDadosLife(), /não devia abrir|null/, 'o dono passa da trava');
+});
+
 const WEB_COM_LOGIN = /function api\(acao, payloadJson, token\)/.test(require('fs').readFileSync(path.join(__dirname, '../src/90_WebApp.js'), 'utf8'));
 test('navegador: api() exige token e lista os aparelhos', { skip: !WEB_COM_LOGIN && 'o login do navegador entra junto com o web app público' }, () => {
   const { L, g, atender } = servidorGas();

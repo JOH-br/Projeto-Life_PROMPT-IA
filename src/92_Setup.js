@@ -9,7 +9,18 @@ const SETUP = {
   COR_TEXTO: '#f9fafb'
 };
 
+/**
+ * Manutenção só do dono, pelo editor. Com o web app público, qualquer função sem "_" no fim pode ser chamada
+ * pela página: um visitante anônimo não tem e-mail (getActiveUser vazio), então é recusado aqui.
+ */
+function soDono_() {
+  let quem = '';
+  try { quem = Session.getActiveUser().getEmail(); } catch (e) { quem = ''; }
+  if (!quem || quem !== Session.getEffectiveUser().getEmail()) throw new Error('Só o dono do app pode rodar isto, pelo editor do Apps Script.');
+}
+
 function setupLife() {
+  soDono_();
   const props = PropertiesService.getScriptProperties();
   let ss = null;
   const id = props.getProperty('LIFE_SPREADSHEET_ID');
@@ -71,6 +82,7 @@ function configurarAba_(ss, nome, cols) {
 
 /** Apaga TODOS os dados (mantém as abas). Útil para recomeçar depois de testar. */
 function resetarDadosLife() {
+  soDono_();
   const ss = SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('LIFE_SPREADSHEET_ID'));
   Object.keys(SCHEMA_COLS).forEach(t => {
     const sh = ss.getSheetByName(t);

@@ -275,7 +275,7 @@ Testes que usam dados reais ficam em arquivos `*.local.test.js`, que o Git ignor
    Ao publicar uma versão que pede permissão nova (como a Agenda com criação de eventos), o Google pede para autorizar de novo na primeira abertura.
 
    A função cria a pasta `Life` e a planilha `DB_Life`. Se ela já existe, só acrescenta as abas novas.
-3. **Implantar → Nova implantação → App da Web** (executar como você, acesso só você). Salve o link na tela inicial do celular.
+3. **Implantar → Nova implantação → App da Web** (executar como você, acesso **Qualquer pessoa**, para os apps do PC e do celular chegarem nele). Os dados continuam protegidos: cada navegador ou aparelho entra uma vez com um código de 6 dígitos enviado ao seu e-mail, e as funções de manutenção (`setupLife`, `resetarDadosLife`) só rodam pelo editor. Salve o link na tela inicial do celular.
 4. (Opcional) Em **Configurações do projeto → Propriedades do script**, adicione `GEMINI_API_KEY` para ligar a IA.
 5. No app, em **Investimentos → Rotina diária → Ligar**, escolha o horário e se quer o e-mail.
 6. (Opcional) **Assistente → Resumo da manhã**: ligue, escolha a hora e se vai por e-mail e/ou Telegram.
