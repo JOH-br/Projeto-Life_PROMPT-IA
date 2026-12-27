@@ -17,6 +17,27 @@
   .mapa g.sel rect.base { stroke: var(--brand); stroke-width: 3; }
   .mapa .alca { fill: var(--brand); cursor: nwse-resize; }
   .mapa.editar g { cursor: grab; }
+  .mapa .abert line.hit { stroke: transparent; stroke-width: 20; stroke-linecap: round; }
+  .mapa .abert line.traco { stroke-width: 7; stroke-linecap: round; pointer-events: none; }
+  .mapa .abert.porta line.traco { stroke: #b45309; }
+  .mapa .abert.portaCorrer line.traco { stroke: #d97706; stroke-dasharray: 12 5; }
+  .mapa .abert.passagem line.traco { stroke: #94a3b8; stroke-dasharray: 3 7; }
+  .mapa .abert.janela line.traco { stroke: #38bdf8; }
+  .mapa .abert.janelao line.traco { stroke: #0284c7; stroke-width: 9; }
+  .mapa .abert.parede line.traco { stroke: #334155; stroke-width: 9; }
+  .mapa .abert.sel line.traco { filter: drop-shadow(0 0 4px var(--brand)); stroke-width: 10; }
+  .mapa .abert text { font-size: 13px; pointer-events: none; }
+  .mapa .parede-hit { stroke: transparent; stroke-width: 16; cursor: copy; }
+  .mapa .parede-hit:hover { stroke: color-mix(in srgb, var(--brand) 35%, transparent); }
+  .swatches { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .swatches .sw { width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--line); cursor: pointer; padding: 0; position: relative; overflow: hidden; }
+  .swatches .sw.on { border-color: var(--brand); box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand) 35%, transparent); }
+  .swatches .sw-livre { background: conic-gradient(#ef4444, #f59e0b, #22c55e, #3b82f6, #a855f7, #ef4444); }
+  .swatches .sw-livre input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+  .opcoes-tipo { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; margin-bottom: 12px; }
+  .opcoes-tipo button { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 6px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); cursor: pointer; font: 600 12.5px var(--font); color: var(--ink); }
+  .opcoes-tipo button span { font-size: 22px; }
+  .opcoes-tipo button.on { border-color: var(--brand); background: color-mix(in srgb, var(--brand) 10%, var(--card)); }
   .mapa:not(.editar) g.movel, .mapa:not(.editar) g.comodo { cursor: pointer; }
   .mapa:not(.editar) g.movel:hover rect.base { stroke: var(--brand); stroke-width: 2.5; }
   .casa-item { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--card); }
@@ -132,7 +153,7 @@ function nomeLocalCasa(id) {
   return (pai ? pai.Nome + ' › ' : '') + l.Nome;
 }
 function opcoesLocal(vazio) {
-  const ls = (CASA ? CASA.locais : []).filter(l => !((CASA.tiposMovel || {})[l.Movel] || {}).estrutura).slice().sort((a, b) => nomeLocalCasa(a.ID).localeCompare(nomeLocalCasa(b.ID)));
+  const ls = (CASA ? CASA.locais : []).filter(l => { const t = (CASA.tiposMovel || {})[l.Movel] || {}; return !t.estrutura && !(t.decor && !t.guarda); }).slice().sort((a, b) => nomeLocalCasa(a.ID).localeCompare(nomeLocalCasa(b.ID)));
   return [['', vazio || '— sem lugar —']].concat(ls.map(l => [l.ID, (l.Tipo === 'movel' ? '   ' : '') + nomeLocalCasa(l.ID)]));
 }
 
@@ -148,12 +169,12 @@ function vCasaMapa() {
   const r = CASA.resumo;
   const tem3d = c3Suporta() && !!CASA.planta;
   const vista = S.mapaEditar || !tem3d ? '2d' : (S.casaVista || '3d');
-  const dica = S.mapaEditar ? 'Arraste para mover; o canto azul muda o tamanho; toque duas vezes para editar. Porta e janela: coloque o móvel em cima da linha da parede.' : vista === '2d' ? 'Toque num móvel para ver o que tem dentro.' : '';
+  const dica = S.mapaEditar ? 'Arraste para mover; o canto azul muda o tamanho; toque duas vezes para editar. Toque numa parede para pôr porta ou janela.' : vista === '2d' ? 'Toque num móvel para ver o que tem dentro.' : '';
   el.innerHTML = `<div class="row between wrap" style="margin-bottom:10px">
       <div class="row wrap">${r.acabando ? `<span class="chip alerta" style="cursor:pointer" onclick="S.casaTab='itens';render()">${r.acabando} acabando</span>` : ''}${r.vencendo ? `<span class="chip alerta">${r.vencendo} vencendo</span>` : ''}${dica ? `<span class="muted small">${dica}</span>` : ''}</div>
       <div class="row wrap">${!S.mapaEditar && tem3d ? `<div class="seg-btn" role="group" aria-label="Ver em"><button class="${vista === '3d' ? 'on' : ''}" onclick="S.casaVista='3d';vCasaMapa()">3D</button><button class="${vista === '2d' ? 'on' : ''}" onclick="S.casaVista='2d';vCasaMapa()">2D</button></div>` : ''}
         <button class="btn sm ${S.mapaEditar ? 'pri' : ''}" onclick="casaEditar()">${ic('edit')}${S.mapaEditar ? 'Pronto' : 'Editar planta'}</button>
-        ${S.mapaEditar ? `<button class="btn sm" onclick="novoLocal('comodo')">+ Cômodo</button><button class="btn sm" onclick="novoLocal('movel')">+ Móvel</button>` : ''}</div></div>
+        ${S.mapaEditar ? `<button class="btn sm" onclick="novoLocal('comodo')">+ Cômodo</button><button class="btn sm" onclick="novoLocal('movel')">+ Móvel</button><button class="btn sm" onclick="novoLocal('decor')">+ Decoração</button>` : ''}</div></div>
     <div class="casa-grid" id="casa-grid">
       ${vista === '3d' ? '<div class="c3" id="c3"></div>' : `<div class="mapa-wrap"><svg class="mapa ${S.mapaEditar ? 'editar' : ''}" id="mapa"></svg></div>`}
       <div class="card" id="casa-painel"><div class="muted small">${S.mapaEditar ? 'Modo edição.' : vista === '3d' ? 'Toque num móvel para ver o que tem dentro, ou entre na casa.' : 'Escolha um cômodo ou móvel no mapa.'}</div></div></div>`;
@@ -186,13 +207,23 @@ function desenhaMapa() {
     const alca = S.mapaEditar ? `<rect class="alca" data-alca x="${x + w - 12}" y="${y + h - 12}" width="12" height="12" rx="3"/>` : '';
     if (l.Tipo === 'comodo') return `<g class="comodo ${S.casaSel === l.ID ? 'sel' : ''}" data-id="${l.ID}"><rect class="base" x="${x}" y="${y}" width="${w}" height="${h}" rx="6" fill="${esc(l.Cor || '#eef2f7')}"/><text x="${x + 10}" y="${y + 22}">${esc(l.Nome)}</text>${alca}</g>`;
     const t = (CASA.tiposMovel[l.Movel] || CASA.tiposMovel.outro);
+    if (t.estrutura && (!U_n(l.L) || !U_n(l.A))) {
+      // abertura fina: um traço em cima da linha da parede
+      const v = !U_n(l.L), x2 = v ? x : x + w, y2 = v ? y + h : y;
+      const alcaA = S.mapaEditar ? `<rect class="alca" data-alca x="${x2 - 7}" y="${y2 - 7}" width="14" height="14" rx="4"/>` : '';
+      return `<g class="abert ${esc(l.Movel)} ${S.casaSel === l.ID ? 'sel' : ''}" data-id="${l.ID}"><line class="hit" x1="${x}" y1="${y}" x2="${x2}" y2="${y2}"/><line class="traco" x1="${x}" y1="${y}" x2="${x2}" y2="${y2}"/>
+        <text x="${(x + x2) / 2 + (v ? 9 : 0)}" y="${(y + y2) / 2 + (v ? 5 : -9)}" text-anchor="${v ? 'start' : 'middle'}">${t.icone}</text>${alcaA}</g>`;
+    }
     const nomeCurto = l.Nome.length > Math.max(6, U_n(l.L) * 5) ? l.Nome.slice(0, Math.max(5, U_n(l.L) * 5 - 1)) + '…' : l.Nome;
     return `<g class="movel ${l.alerta ? 'alerta' : ''} ${S.casaSel === l.ID ? 'sel' : ''}" data-id="${l.ID}"><rect class="base" x="${x + 2}" y="${y + 2}" width="${w - 4}" height="${h - 4}" rx="8"/>
       ${h > 60 ? `<text class="emoji" x="${x + w / 2}" y="${y + h / 2 - 2}" text-anchor="middle">${t.icone}</text><text x="${x + w / 2}" y="${y + h / 2 + 18}" text-anchor="middle">${esc(nomeCurto)}</text>`
         : w >= 3 * MAPA_U ? `<text x="${x + w / 2}" y="${y + h / 2 + 4}" text-anchor="middle">${t.icone} ${esc(nomeCurto)}</text>` : `<text class="emoji" x="${x + w / 2}" y="${y + h / 2 + 6}" text-anchor="middle">${t.icone}</text>`}
       ${l.qtd ? `<circle cx="${x + w - 8}" cy="${y + 8}" r="9" fill="var(--brand)"/><text x="${x + w - 8}" y="${y + 12}" text-anchor="middle" style="fill:#fff;font-size:10px;font-weight:700">${l.qtd}</text>` : ''}${alca}</g>`;
   };
-  svg.innerHTML = `<g class="grade">${grade}</g>` + ls.filter(l => l.Tipo === 'comodo').map(forma).join('') + ls.filter(l => l.Tipo === 'movel').map(forma).join('');
+  const paredes = S.mapaEditar ? `<g class="paredes">${paredesMapa().map(p => `<line class="parede-hit" data-o="${p.o}" data-c="${p.c}" x1="${(p.o === 'v' ? p.c : p.j0) * MAPA_U}" y1="${(p.o === 'v' ? p.j0 : p.c) * MAPA_U}" x2="${(p.o === 'v' ? p.c : p.j1) * MAPA_U}" y2="${(p.o === 'v' ? p.j1 : p.c) * MAPA_U}"/>`).join('')}</g>` : '';
+  const est = l => !!(CASA.tiposMovel[l.Movel] || {}).estrutura;
+  svg.innerHTML = `<g class="grade">${grade}</g>` + ls.filter(l => l.Tipo === 'comodo').map(forma).join('') + paredes
+    + ls.filter(l => l.Tipo === 'movel' && !est(l)).map(forma).join('') + ls.filter(l => l.Tipo === 'movel' && est(l)).map(forma).join('');
   ligaMapa(svg);
 }
 const U_n = v => Number(v) || 0;
@@ -203,18 +234,24 @@ function ligaMapa(svg) {
   if (svg.dataset.ligado) return;
   svg.dataset.ligado = '1';
   svg.onpointerdown = e => {
+    const ph = S.mapaEditar && e.target.closest('.parede-hit');
+    if (ph) {
+      const p = mapaPonto(svg, e), o = ph.dataset.o;
+      e.preventDefault();
+      return menuParede(o, Number(ph.dataset.c), Math.floor(o === 'v' ? p.y : p.x));
+    }
     const g = e.target.closest('g[data-id]');
     if (!g) return;
     const l = CASA.locais.find(x => x.ID === g.dataset.id);
     if (!l) return;
     if (!S.mapaEditar) { S.casaSel = l.ID; desenhaMapa(); painelLocal(l.ID); return; }
-    const agora = Date.now();
-    if (mapaToque.id === l.ID && agora - mapaToque.t < 400) { mapaToque = { id: null, t: 0 }; return editarLocal(l.ID); }
+    const agora = Date.now(), ehAbertura = !!(CASA.tiposMovel[l.Movel] || {}).estrutura;
+    if (!ehAbertura && mapaToque.id === l.ID && agora - mapaToque.t < 400) { mapaToque = { id: null, t: 0 }; return editarLocal(l.ID); }
     mapaToque = { id: l.ID, t: agora };
     const vb = svg.viewBox.baseVal, r = svg.getBoundingClientRect();
     // pixels de tela por bloco, medidos no início (o viewBox fica congelado até soltar)
     const pxBloco = Math.min(r.width / vb.width, r.height / vb.height) * MAPA_U || 1;
-    const filhos = l.Tipo === 'comodo' ? CASA.locais.filter(x => x.Pai === l.ID).map(x => ({ l: x, X: U_n(x.X), Y: U_n(x.Y) })) : [];
+    const filhos = l.Tipo === 'comodo' ? CASA.locais.filter(x => x.Pai === l.ID || aberturaDaBorda(l, x)).map(x => ({ l: x, X: U_n(x.X), Y: U_n(x.Y) })) : [];
     mapaArr = { l, modo: e.target.hasAttribute('data-alca') ? 'tam' : 'mover', cx: e.clientX, cy: e.clientY, pxBloco, vb: [vb.width, vb.height],
       X: U_n(l.X), Y: U_n(l.Y), L: U_n(l.L), A: U_n(l.A), filhos, mexeu: false, id: e.pointerId };
     try { svg.setPointerCapture(e.pointerId); } catch (err) { /* sem captura: segue pelo move/up do próprio svg */ }
@@ -227,7 +264,12 @@ function ligaMapa(svg) {
     const dx = Math.round((e.clientX - a.cx) / a.pxBloco), dy = Math.round((e.clientY - a.cy) / a.pxBloco);
     if (!dx && !dy && !a.mexeu) return;
     a.mexeu = true;
-    if (a.modo === 'tam') { a.l.L = Math.max(1, a.L + dx); a.l.A = Math.max(1, a.A + dy); }
+    if (a.modo === 'tam') {
+      // abertura fina só cresce ao longo da parede
+      if (!a.L && (CASA.tiposMovel[a.l.Movel] || {}).estrutura) a.l.A = Math.max(1, a.A + dy);
+      else if (!a.A && (CASA.tiposMovel[a.l.Movel] || {}).estrutura) a.l.L = Math.max(1, a.L + dx);
+      else { a.l.L = Math.max(1, a.L + dx); a.l.A = Math.max(1, a.A + dy); }
+    }
     else {
       a.l.X = Math.max(0, a.X + dx); a.l.Y = Math.max(0, a.Y + dy);
       const mx = a.l.X - a.X, my = a.l.Y - a.Y;
@@ -239,9 +281,9 @@ function ligaMapa(svg) {
     const a = mapaArr;
     if (!a || e.pointerId !== a.id) return;
     mapaArr = null;
-    if (!a.mexeu) { desenhaMapa(); return; }
+    if (!a.mexeu) { desenhaMapa(); if ((CASA.tiposMovel[a.l.Movel] || {}).estrutura) menuAbertura(a.l.ID); return; }
     const mudou = [a.l].concat(a.filhos.map(f => f.l));
-    if (a.l.Tipo === 'movel') {
+    if (a.l.Tipo === 'movel' && !(CASA.tiposMovel[a.l.Movel] || {}).estrutura) {
       // novo cômodo: o que contém o centro do móvel
       const cx = U_n(a.l.X) + U_n(a.l.L) / 2, cy = U_n(a.l.Y) + U_n(a.l.A) / 2;
       const c = CASA.locais.find(x => x.Tipo === 'comodo' && cx >= U_n(x.X) && cx <= U_n(x.X) + U_n(x.L) && cy >= U_n(x.Y) && cy <= U_n(x.Y) + U_n(x.A));
@@ -252,6 +294,160 @@ function ligaMapa(svg) {
     catch (err) { toast(err.message, true); }
   };
 }
+/* ── paredes, portas e janelas (editar planta) ── */
+function mapaPonto(svg, e) { const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; const q = p.matrixTransform(svg.getScreenCTM().inverse()); return { x: q.x / MAPA_U, y: q.y / MAPA_U }; }
+const caixaComodo = c => ({ x0: U_n(c.X), y0: U_n(c.Y), x1: U_n(c.X) + Math.max(1, U_n(c.L)), y1: U_n(c.Y) + Math.max(1, U_n(c.A)) });
+/** Bordas dos cômodos (sem repetir), para tocar e pôr uma abertura. */
+function paredesMapa() {
+  const vistos = {}, out = [];
+  CASA.locais.filter(l => l.Tipo === 'comodo').forEach(c => {
+    const b = caixaComodo(c);
+    [['h', b.y0, b.x0, b.x1], ['h', b.y1, b.x0, b.x1], ['v', b.x0, b.y0, b.y1], ['v', b.x1, b.y0, b.y1]].forEach(([o, k, j0, j1]) => {
+      const id = o + k + ':' + j0 + ':' + j1;
+      if (!vistos[id]) { vistos[id] = 1; out.push({ o, c: k, j0, j1 }); }
+    });
+  });
+  return out;
+}
+/** Cômodo dono do quadrado (x, y) — o último da lista ganha, como no 3D. */
+function donoMapa(x, y) {
+  let d = '';
+  CASA.locais.forEach(c => { if (c.Tipo !== 'comodo') return; const b = caixaComodo(c); if (x >= b.x0 && x < b.x1 && y >= b.y0 && y < b.y1) d = c.ID; });
+  return d;
+}
+/** A abertura l cobre o trecho j da linha (o, c)? (mesma regra do Casa.planta3d) */
+function cobreMapa(l, o, c, j) {
+  const X = Math.round(U_n(l.X)), Y = Math.round(U_n(l.Y)), L = Math.max(0, Math.round(U_n(l.L))), A = Math.max(0, Math.round(U_n(l.A)));
+  if ((L === 0 && o !== 'v') || (A === 0 && o !== 'h')) return false;
+  return o === 'v' ? X <= c && c <= X + L && j >= Y && j + 1 <= Y + A : Y <= c && c <= Y + A && j >= X && j + 1 <= X + L;
+}
+/** Abertura em cima da borda do cômodo c (vai junto quando ele é arrastado). */
+function aberturaDaBorda(c, l) {
+  if (l.Tipo !== 'movel' || !(CASA.tiposMovel[l.Movel] || {}).estrutura) return false;
+  const b = caixaComodo(c), X = U_n(l.X), Y = U_n(l.Y), X2 = X + U_n(l.L), Y2 = Y + U_n(l.A);
+  if (X < b.x0 - 1 || X2 > b.x1 + 1 || Y < b.y0 - 1 || Y2 > b.y1 + 1) return false;
+  return (X <= b.x0 && b.x0 <= X2) || (X <= b.x1 && b.x1 <= X2) || (Y <= b.y0 && b.y0 <= Y2) || (Y <= b.y1 && b.y1 <= Y2);
+}
+const LARG_ABERTURA = { porta: 2, portaCorrer: 3, passagem: 2, janela: 2, janelao: 4 };
+function tiposAbertura() { return Object.keys(CASA.tiposMovel).filter(k => CASA.tiposMovel[k].estrutura); }
+/** Escolha do tipo em botões grandes (porta, janela…). */
+function botoesTipo(tipos, atual) {
+  return `<div class="opcoes-tipo" data-tipos>${tipos.map(k => `<button type="button" data-tipo="${k}" class="${k === atual ? 'on' : ''}"><span>${CASA.tiposMovel[k].icone}</span>${esc(CASA.tiposMovel[k].nome)}</button>`).join('')}</div><input type="hidden" name="Movel" value="${esc(atual)}">`;
+}
+function ligaBotoesTipo(bg, aoMudar) {
+  bg.querySelector('[data-tipos]').addEventListener('click', e => {
+    const b = e.target.closest('[data-tipo]'); if (!b) return;
+    bg.querySelectorAll('[data-tipo]').forEach(x => x.classList.toggle('on', x === b));
+    bg.querySelector('input[name=Movel]').value = b.dataset.tipo;
+    if (aoMudar) aoMudar(b.dataset.tipo);
+    if (window.Som) Som.tocar('clique');
+  });
+}
+/** Tocou numa parede: escolhe o que pôr ali. */
+function menuParede(o, c, j) {
+  const lado = k => (o === 'v' ? [donoMapa(c - 1, k), donoMapa(c, k)] : [donoMapa(k, c - 1), donoMapa(k, c)]);
+  const [da, db] = lado(j);
+  if (da === db) return;
+  const existente = CASA.locais.find(l => (CASA.tiposMovel[l.Movel] || {}).estrutura && cobreMapa(l, o, c, j));
+  if (existente) return menuAbertura(existente.ID);
+  const mesmo = k => { const [a, b] = lado(k); return a === da && b === db; };
+  let s0 = j, s1 = j + 1;
+  while (mesmo(s0 - 1)) s0--;
+  while (mesmo(s1)) s1++;
+  const nome = id => (CASA.locais.find(x => x.ID === id) || {}).Nome || 'rua';
+  const onde = da && db ? nome(da) + ' ↔ ' + nome(db) : nome(da || db) + ' ↔ rua';
+  const max = s1 - s0, larguras = [];
+  for (let w = 1; w <= Math.min(max, 12); w++) larguras.push([w, numBr(w * 0.5, w % 2 ? 1 : 0) + ' m']);
+  const tipo0 = da && db ? 'porta' : 'janela';
+  form('Parede ' + onde, [
+    { html: botoesTipo(tiposAbertura(), tipo0) },
+    { name: 'Largura', label: 'Largura', type: 'select', value: Math.min(max, LARG_ABERTURA[tipo0]), options: larguras, help: 'A parede tem ' + numBr(max * 0.5, max % 2 ? 1 : 0) + ' m. A abertura fica centrada onde você tocou.' }
+  ], async (fd, bg) => {
+    const tipo = bg.querySelector('input[name=Movel]').value;
+    const w = tipo === 'parede' ? max : Math.max(1, Math.min(max, Number(fd.Largura) || 2));
+    const j0 = Math.max(s0, Math.min(s1 - w, j - Math.floor((w - 1) / 2)));
+    const pos = o === 'v' ? { X: c, Y: j0, L: 0, A: w } : { X: j0, Y: c, L: w, A: 0 };
+    await run('casa.local.salvar', Object.assign({ Tipo: 'movel', Movel: tipo, Nome: CASA.tiposMovel[tipo].nome + ' · ' + onde, Pai: '' }, pos), CASA.tiposMovel[tipo].nome + ' colocada');
+    CASA = await call('casa'); vCasaMapa();
+  }, '', { okLabel: 'Colocar' });
+  const bg = document.querySelectorAll('.modal-bg')[document.querySelectorAll('.modal-bg').length - 1];
+  const larg = bg.querySelector('[data-f=Largura]');
+  ligaBotoesTipo(bg, t => { larg.style.display = t === 'parede' ? 'none' : ''; if (LARG_ABERTURA[t]) bg.querySelector('[name=Largura]').value = Math.min(max, LARG_ABERTURA[t]); });
+}
+/** Tocou numa porta/janela: muda o tipo, a largura ou tira. */
+function menuAbertura(id) {
+  const l = CASA.locais.find(x => x.ID === id);
+  if (!l) return;
+  // abertura antiga (retângulo em cima da linha): vira traço fino na parede que ela abre
+  const seg = !U_n(l.L) || !U_n(l.A) ? null : ((CASA.planta || {}).segs || []).find(s => s.ref === id);
+  const pos = seg ? (seg.o === 'v' ? { X: seg.c, Y: seg.j0, L: 0, A: seg.j1 - seg.j0 } : { X: seg.j0, Y: seg.c, L: seg.j1 - seg.j0, A: 0 }) : { X: l.X, Y: l.Y, L: l.L, A: l.A };
+  const v = !U_n(pos.L), h = !U_n(pos.A), fina = v || h;
+  const atual = fina ? U_n(v ? pos.A : pos.L) : 0;
+  const larguras = [];
+  for (let w = 1; w <= 12; w++) larguras.push([w, numBr(w * 0.5, w % 2 ? 1 : 0) + ' m']);
+  const campos = [{ html: botoesTipo(tiposAbertura(), l.Movel) }, { name: 'Nome', label: 'Nome', value: l.Nome }];
+  if (fina) campos.push({ name: 'Largura', label: 'Largura', type: 'select', value: atual, options: larguras, help: 'Para mudar de lugar, arraste o traço pela parede.' });
+  form(l.Nome, campos, async (fd, bg) => {
+    const p = { ID: l.ID, Tipo: 'movel', Movel: bg.querySelector('input[name=Movel]').value, Nome: fd.Nome, Pai: '' };
+    if (fina) { p.X = pos.X; p.Y = pos.Y; if (v) { p.L = 0; p.A = Number(fd.Largura) || atual; } else { p.A = 0; p.L = Number(fd.Largura) || atual; } }
+    await run('casa.local.salvar', p, 'Salvo');
+    CASA = await call('casa'); vCasaMapa();
+  }, '', { extraBtn: `<button type="button" class="btn danger" onclick="this.closest('.modal-bg').remove();tirarAbertura('${l.ID}')">${ic('trash')}Tirar</button>` });
+  const bg = document.querySelectorAll('.modal-bg')[document.querySelectorAll('.modal-bg').length - 1];
+  ligaBotoesTipo(bg);
+}
+async function tirarAbertura(id) {
+  await run('casa.local.excluir', { ID: id }, 'Virou parede de novo');
+  S.casaSel = null; CASA = await call('casa'); vCasaMapa();
+}
+
+/* ── acabamento do cômodo (3D) ── */
+const PALETA_PAREDE = [['', 'Branco (padrão)'], ['#f3efe6', 'Gelo'], ['#e9dcc5', 'Areia'], ['#d6d3d1', 'Cinza claro'], ['#b9c9b3', 'Sálvia'], ['#b6cde0', 'Azul claro'],
+  ['#d8a691', 'Terracota'], ['#ecc8cc', 'Rosa'], ['#f1d68a', 'Amarelo'], ['#6b7280', 'Grafite'], ['#1f3a5f', 'Marinho'], ['#2f4f3a', 'Verde-musgo']];
+const PALETA_TETO = [['', 'Branco (padrão)'], ['#f3efe6', 'Gelo'], ['#e9dcc5', 'Areia'], ['#b6cde0', 'Azul claro'], ['#374151', 'Escuro']];
+function swatches(nome, valor, paleta) {
+  return `<div class="swatches" data-sw="${nome}">${paleta.map(([c, n]) => `<button type="button" class="sw ${c === (valor || '') ? 'on' : ''}" data-c="${c}" title="${esc(n)}" aria-label="${esc(n)}" style="background:${c || '#ffffff'}"></button>`).join('')}
+    <label class="sw sw-livre ${valor && !paleta.some(p => p[0] === valor) ? 'on' : ''}" title="Outra cor"><input type="color" value="${valor || '#ffffff'}" aria-label="Outra cor"></label><input type="hidden" name="${nome}" value="${esc(valor || '')}"></div>`;
+}
+function ligaSwatches(bg) {
+  bg.querySelectorAll('[data-sw]').forEach(box => {
+    const h = box.querySelector('input[type=hidden]');
+    const marca = el => box.querySelectorAll('.sw').forEach(x => x.classList.toggle('on', x === el));
+    box.addEventListener('click', e => { const b = e.target.closest('button.sw'); if (!b) return; h.value = b.dataset.c; marca(b); if (window.Som) Som.tocar('clique'); });
+    const livre = box.querySelector('input[type=color]');
+    livre.addEventListener('input', () => { h.value = livre.value; marca(livre.parentNode); });
+  });
+}
+function camposAcabamento(l) {
+  const d = String(l.Destaque || '').split(':');
+  return [
+    { name: 'Piso', label: 'Piso', type: 'select', value: l.Piso || '', options: [['', 'Automático (madeira; porcelanato em cozinha e banheiro)']].concat(Object.keys(CASA.pisos || {}).map(k => [k, CASA.pisos[k]])) },
+    { html: `<div class="f"><span>Cor das paredes</span>${swatches('Parede', l.Parede || '', PALETA_PAREDE)}</div>` },
+    { name: 'DestLado', label: 'Parede de destaque (uma cor diferente)', type: 'select', value: /^[nslo]$/.test(d[0]) ? d[0] : '', options: [['', 'Nenhuma'], ['n', 'A de cima no mapa'], ['s', 'A de baixo no mapa'], ['o', 'A da esquerda'], ['l', 'A da direita']] },
+    { html: `<div class="f" data-f="DestCor"><span>Cor do destaque</span>${swatches('DestCor', d[1] || '#1f3a5f', PALETA_PAREDE.slice(1))}</div>` },
+    { html: `<div class="f"><span>Cor do teto</span>${swatches('Teto', l.Teto || '', PALETA_TETO)}</div>` }
+  ];
+}
+function lerAcabamento(fd, bg) {
+  const v = n => (bg.querySelector(`input[name=${n}]`) || {}).value || '';
+  return { Piso: fd.Piso || '', Parede: v('Parede'), Teto: v('Teto'), Destaque: fd.DestLado && v('DestCor') ? fd.DestLado + ':' + v('DestCor') : '' };
+}
+function ligaAcabamento(bg) {
+  ligaSwatches(bg);
+  const lado = bg.querySelector('[name=DestLado]'), cor = bg.querySelector('[data-f=DestCor]');
+  const mostra = () => { cor.style.display = lado.value ? '' : 'none'; };
+  lado.addEventListener('change', mostra); mostra();
+}
+function pintarComodo(id) {
+  const l = CASA.locais.find(x => x.ID === id);
+  if (!l) return;
+  form('Pintar ' + l.Nome, camposAcabamento(l), async (fd, bg) => {
+    await run('casa.local.salvar', Object.assign({ ID: l.ID, Tipo: 'comodo' }, lerAcabamento(fd, bg)), 'Pintado');
+    limparCache(); CASA = await call('casa'); vCasaMapa();
+  });
+  ligaAcabamento(document.querySelectorAll('.modal-bg')[document.querySelectorAll('.modal-bg').length - 1]);
+}
+
 let mapaQuadro = 0;
 function desenhaMapaRapido() { if (mapaQuadro) return; mapaQuadro = requestAnimationFrame(() => { mapaQuadro = 0; desenhaMapa(); }); }
 
@@ -261,7 +457,7 @@ function painelLocal(id) {
   if (!el || !l) return;
   if (l.Tipo === 'comodo') {
     const moveis = CASA.locais.filter(x => x.Pai === id);
-    el.innerHTML = `<div class="row between"><h2 style="margin:0">${esc(l.Nome)}</h2><button class="btn sm ghost" onclick="editarLocal('${l.ID}')">${ic('edit')}</button></div>
+    el.innerHTML = `<div class="row between"><h2 style="margin:0">${esc(l.Nome)}</h2><div class="row" style="gap:4px"><button class="btn sm" onclick="pintarComodo('${l.ID}')">🎨 Pintar</button><button class="btn sm ghost" onclick="editarLocal('${l.ID}')" aria-label="Editar">${ic('edit')}</button></div></div>
       ${moveis.length ? `<div class="list" style="margin-top:8px">${moveis.map(m => `<div class="item click" onclick="casaSelecionar('${m.ID}')"><span>${(CASA.tiposMovel[m.Movel] || {}).icone || '📦'} ${esc(m.Nome)}</span><span class="muted small">${m.qtd || 0} item(ns)</span></div>`).join('')}</div>` : '<p class="muted small">Sem móveis. Use “Editar mapa → + Móvel”.</p>'}`;
     return;
   }
@@ -269,7 +465,7 @@ function painelLocal(id) {
   const tipo = CASA.tiposMovel[l.Movel] || CASA.tiposMovel.outro;
   if (tipo.estrutura) {
     el.innerHTML = `<div class="row between"><h2 style="margin:0">${tipo.icone} ${esc(l.Nome)}</h2><button class="btn sm ghost" onclick="editarLocal('${l.ID}')">${ic('edit')}</button></div>
-      <p class="muted small">No 3D vira uma abertura na parede onde ela estiver. Em “Editar planta”, deixe em cima da linha entre os cômodos (ou na borda da casa).</p>`;
+      <p class="muted small">${tipo.abre ? 'Dá para passar por aqui no 3D.' : l.Movel === 'parede' ? 'Aqui fica parede, sem passagem automática.' : 'Abre a vista para fora no 3D.'} Para mudar ou tirar, toque nela em “Editar planta”.</p>`;
     return;
   }
   const atalhos = l.Movel === 'guardaRoupa' || l.Movel === 'sapateira' ? `<button class="btn sm" onclick="go('roupas')">${ic('shirt')}Ver roupas</button>` : l.Movel === 'estante' ? `<button class="btn sm" onclick="go('livros')">${ic('book')}Ver livros</button>` : '';
@@ -284,16 +480,25 @@ async function plantaPronta() {
   CASA = await run('casa.planta', {}, 'Planta criada: ajuste no mapa');
   S.mapaEditar = true; vCasaMapa();
 }
+/** Tipos para escolher: móveis (o que guarda ou ocupa espaço) ou decoração. Aberturas entram tocando na parede. */
+function opcoesTipoMovel(decor, atual) {
+  return Object.keys(CASA.tiposMovel).filter(k => { const t = CASA.tiposMovel[k]; return k === atual || (!t.estrutura && !!t.decor === !!decor); }).map(k => [k, CASA.tiposMovel[k].icone + ' ' + CASA.tiposMovel[k].nome]);
+}
+const TAM_DECOR = { tapete: [4, 3], quadro: [2, 1], espelho: [2, 1], prateleira: [3, 1], cortina: [3, 1], luminaria: [1, 1], planta: [1, 1] };
 function novoLocal(tipo) {
+  const decor = tipo === 'decor';
+  if (decor) tipo = 'movel';
   const comodos = CASA.locais.filter(l => l.Tipo === 'comodo');
   const campos = tipo === 'comodo'
     ? [{ name: 'Nome', label: 'Nome do cômodo', ph: 'Sala, Cozinha, Quarto…' }, { name: 'Cor', label: 'Cor', type: 'color', value: '#e0f2fe' }, { name: 'L', label: 'Largura (quadrados)', type: 'number', value: 6 }, { name: 'A', label: 'Altura (quadrados)', type: 'number', value: 5 }]
-    : [{ name: 'Movel', label: 'Tipo', type: 'select', value: 'geladeira', options: Object.keys(CASA.tiposMovel).map(k => [k, CASA.tiposMovel[k].icone + ' ' + CASA.tiposMovel[k].nome]) }, { name: 'Nome', label: 'Nome (opcional)', ph: 'ex.: Geladeira, Armário de cima' }, { name: 'Pai', label: 'Cômodo', type: 'select', value: S.casaSel && comodos.some(c => c.ID === S.casaSel) ? S.casaSel : (comodos[0] || {}).ID, options: comodos.map(c => [c.ID, c.Nome]) }];
-  form(tipo === 'comodo' ? 'Novo cômodo' : 'Novo móvel', campos, async fd => {
+    : [{ name: 'Movel', label: 'Tipo', type: 'select', value: decor ? 'quadro' : 'geladeira', options: opcoesTipoMovel(decor) }, { name: 'Nome', label: 'Nome (opcional)', ph: decor ? 'ex.: Quadro da sala' : 'ex.: Geladeira, Armário de cima' },
+      ...(decor ? [{ name: 'Cor', label: 'Cor', type: 'color', value: '#b45309' }] : []), { name: 'Pai', label: 'Cômodo', type: 'select', value: S.casaSel && comodos.some(c => c.ID === S.casaSel) ? S.casaSel : (comodos[0] || {}).ID, options: comodos.map(c => [c.ID, c.Nome]) }];
+  form(tipo === 'comodo' ? 'Novo cômodo' : decor ? 'Nova decoração' : 'Novo móvel', campos, async fd => {
     const W = Math.max(0, ...CASA.locais.filter(l => l.Tipo === 'comodo').map(l => U_n(l.X) + U_n(l.L)));
     let pos = { X: W, Y: 0 };
     if (tipo === 'movel') { const c = CASA.locais.find(l => l.ID === fd.Pai); pos = c ? { X: U_n(c.X) + 1, Y: U_n(c.Y) + 1 } : { X: 0, Y: 0 }; }
-    await run('casa.local.salvar', Object.assign({ Tipo: tipo, L: tipo === 'movel' ? 2 : fd.L, A: tipo === 'movel' ? 2 : fd.A }, fd, pos), tipo === 'comodo' ? 'Cômodo criado' : 'Móvel criado');
+    const tam = (tipo === 'movel' && TAM_DECOR[fd.Movel]) || [2, 2];
+    await run('casa.local.salvar', Object.assign({ Tipo: tipo, L: tipo === 'movel' ? tam[0] : fd.L, A: tipo === 'movel' ? tam[1] : fd.A }, fd, pos), tipo === 'comodo' ? 'Cômodo criado' : decor ? 'Decoração colocada' : 'Móvel criado');
     CASA = await call('casa'); S.mapaEditar = true; vCasaMapa();
   });
 }
@@ -301,12 +506,17 @@ function editarLocal(id) {
   const l = CASA.locais.find(x => x.ID === id);
   const comodos = CASA.locais.filter(x => x.Tipo === 'comodo');
   const campos = [{ name: 'Nome', label: 'Nome', value: l.Nome }];
-  if (l.Tipo === 'comodo') campos.push({ name: 'Cor', label: 'Cor', type: 'color', value: l.Cor || '#e0f2fe' });
-  else campos.push({ name: 'Movel', label: 'Tipo', type: 'select', value: l.Movel, options: Object.keys(CASA.tiposMovel).map(k => [k, CASA.tiposMovel[k].icone + ' ' + CASA.tiposMovel[k].nome]) }, { name: 'Pai', label: 'Cômodo', type: 'select', value: l.Pai, options: [['', '—']].concat(comodos.map(c => [c.ID, c.Nome])) });
-  form('Editar ' + l.Nome, campos, async fd => {
-    await run('casa.local.salvar', Object.assign({ ID: l.ID, Tipo: l.Tipo }, fd), 'Salvo');
-    CASA = await call('casa'); vCasaMapa();
+  const tl = CASA.tiposMovel[l.Movel] || {};
+  if (tl.estrutura) return menuAbertura(id);
+  if (l.Tipo === 'comodo') campos.push({ name: 'Cor', label: 'Cor no mapa', type: 'color', value: l.Cor || '#e0f2fe' }, ...camposAcabamento(l));
+  else campos.push({ name: 'Movel', label: 'Tipo', type: 'select', value: l.Movel, options: opcoesTipoMovel(tl.decor, l.Movel) }, ...(tl.decor ? [{ name: 'Cor', label: 'Cor', type: 'color', value: l.Cor || '#b45309' }] : []), { name: 'Pai', label: 'Cômodo', type: 'select', value: l.Pai, options: [['', '—']].concat(comodos.map(c => [c.ID, c.Nome])) });
+  form('Editar ' + l.Nome, campos, async (fd, bg) => {
+    const p = Object.assign({ ID: l.ID, Tipo: l.Tipo }, fd);
+    if (l.Tipo === 'comodo') { Object.assign(p, lerAcabamento(fd, bg)); delete p.DestLado; }
+    await run('casa.local.salvar', p, 'Salvo');
+    limparCache(); CASA = await call('casa'); vCasaMapa();
   }, '', { extraBtn: `<button type="button" class="btn danger" onclick="this.closest('.modal-bg').remove();excluirLocalCasa('${l.ID}')">${ic('trash')}Excluir</button>` });
+  if (l.Tipo === 'comodo') ligaAcabamento(document.querySelectorAll('.modal-bg')[document.querySelectorAll('.modal-bg').length - 1]);
 }
 async function excluirLocalCasa(id) {
   const l = CASA.locais.find(x => x.ID === id);

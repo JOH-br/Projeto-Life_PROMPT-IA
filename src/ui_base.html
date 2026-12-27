@@ -270,6 +270,7 @@ function toast(msg, err, acao) {
   t.setAttribute('role', err ? 'alert' : 'status');
   t.insertAdjacentHTML('afterbegin', ic(err ? 'alert' : 'check'));
   if (window.Lumi) Lumi.reagir(err ? 'triste' : 'feliz', err ? msg : null);
+  if (window.Som) Som.tocar(err ? 'erro' : 'ok');
   msg = String(msg).replace(/^✓\s*/, '');
   const span = document.createElement('span');
   span.textContent = msg;
@@ -292,6 +293,7 @@ async function run(acao, payload, okMsg) {
   try {
     const r = await call(acao, payload);
     if (okMsg) toast(okMsg);
+    if (window.Som && /^(itens\.alternar|habitos\.marcar|tarefas\.(concluir|alternar|mover))$/.test(acao)) Som.tocar('concluir');
     return r;
   } catch (e) {
     toast(e.message || String(e), true);
@@ -365,7 +367,8 @@ function renderNav() {
     `<a class="${S.view === n.id ? 'on' : ''}" onclick="go('${n.id}')" ${S.view === n.id ? 'aria-current="page"' : ''}><span class="ic">${ic(n.ic)}</span>${n.nome}${n.id === 'mercado' && S.alertas ? `<span class="badge">${S.alertas}</span>` : ''}</a>`).join('');
   $('#side').innerHTML = `<div class="logo" onclick="go('inicio')">${logoMark()}<span>Life</span></div>${side}
     <div class="side-foot"><button class="icon-btn" onclick="alternarTema()" title="Tema claro/escuro" aria-label="Tema claro ou escuro">${ic(temaEscuro() ? 'sun' : 'moon')}</button>
-      <button class="icon-btn" onclick="Lumi && Lumi.alternar()" title="Mostrar/esconder o Lumi" aria-label="Mostrar ou esconder o assistente Lumi">${ic('smile')}</button></div>`;
+      <button class="icon-btn" onclick="Lumi && Lumi.alternar()" title="Mostrar/esconder o Lumi" aria-label="Mostrar ou esconder o assistente Lumi">${ic('smile')}</button>
+      <button class="icon-btn" onclick="abrirAjustesSom()" title="Sons e controles" aria-label="Sons e controles">${ic('volume')}</button></div>`;
   const item = id => NAV.find(n => n.id === id);
   const curto = { inicio: 'Início', financeiro: 'Finanças', investimentos: 'Investir', salario: 'Salário' };
   $('#bottom').innerHTML = BOTTOM.map(id => `<a class="${S.view === id ? 'on' : ''}" onclick="go('${id}')"><span class="ic">${ic(item(id).ic)}</span>${curto[id]}</a>`).join('') +
@@ -381,6 +384,7 @@ function renderTopo() {
     <div class="top-acts">
       <button class="icon-btn" onclick="go('mercado')" title="Alertas do mercado" aria-label="Alertas do mercado">${ic('bell')}${S.alertas ? `<span class="badge">${S.alertas}</span>` : ''}</button>
       <button class="icon-btn" onclick="alternarTema()" title="Tema" aria-label="Tema claro ou escuro">${ic(temaEscuro() ? 'sun' : 'moon')}</button>
+      <button class="icon-btn" onclick="abrirAjustesSom()" title="Sons e controles" aria-label="Sons e controles">${ic('volume')}</button>
     </div>`;
 }
 function abrirMais() {
@@ -469,7 +473,8 @@ const ATALHOS = [
   { t: 'Empréstimo, financiamento ou consórcio', i: 'layers', fn: () => { S.finTab = 'credito'; go('financeiro'); } },
   { t: 'Comparar consórcio × financiar × juntar', i: 'car', fn: () => { S.planTab = 'consorcio'; go('planos'); } },
   { t: 'Falar com o Lumi', i: 'sparkles', fn: () => window.Lumi && Lumi.abrirChat() },
-  { t: 'Alternar tema claro/escuro', i: 'moon', fn: () => alternarTema() }
+  { t: 'Alternar tema claro/escuro', i: 'moon', fn: () => alternarTema() },
+  { t: 'Sons e controles (volume, 3D)', i: 'volume', fn: () => abrirAjustesSom() }
 ];
 function abrirPaleta() {
   if (document.querySelector('.pal-bg')) return;

@@ -110,7 +110,7 @@ Projeto pessoal feito com **engenharia de prompt**: o código foi escrito em par
 - **Assistente (Lumi)**: lança por texto ou responde perguntas com os seus dados (Gemini; se o Google aposentar o modelo, o app passa sozinho para o seguinte). Sem a chave, responde com as dicas automáticas. **Resumo da manhã** por e-mail e/ou Telegram (saldo, contas, agenda, remédios, tarefas, alertas). **Bot no Telegram**: mesmos lançamentos por mensagem, `/resumo`, `/saldo`, `/contas`, `/tarefas`; só o seu chat é atendido.
 
 ### 🏡 Casa & carro · 👕 Guarda-roupa · 📚 Livros · 🧳 Lugares & viagens
-- **Casa em 3D**: a planta desenhada no grid 2D (cômodos, móveis, portas e janelas; 1 quadrado = 0,5 m) vira uma casa 3D. Dá para ver de cima (girar, zoom) e **entrar e andar dentro** em primeira pessoa: WASD/setas no PC, joystick no celular, sem atravessar paredes nem móveis. Sem porta cadastrada, o app abre passagens entre cômodos vizinhos e uma entrada na sala. Tocar num móvel (geladeira, armário, estante…) mostra o que tem dentro; tem planta pronta e móveis de decoração (cama, sofá, mesa, rack com TV, pia, fogão, box…).
+- **Casa em 3D**: a planta desenhada no grid 2D (cômodos e móveis; 1 quadrado = 0,5 m) vira uma casa 3D. Em “Editar planta” você **toca numa parede** e escolhe porta, porta de correr, passagem, janela, janelão ou parede fechada (com largura, e arrasta pela parede); **pinta** cada cômodo (cor das paredes, parede de destaque, teto e piso: madeira, porcelanato, cimento ou carpete) e põe **decoração** (tapete, quadro, espelho, prateleira, cortina, luminária, planta). Dá para ver de cima e **entrar e andar dentro**, com o controle que estiver usando: **mouse e teclado** (o mouse vira a cabeça, WASD anda), **celular** (polegar esquerdo anda, o direito olha) ou **controle de Xbox** (analógicos, Ⓐ abre, Ⓑ sai). As portas abrem quando você chega perto; geladeira, armários e gavetas abrem quando você vê o que tem dentro; a cabeça balança no passo, a luz segue a hora do dia (de noite acendem as luzes da casa) e tem **sons** gerados no aparelho (passos diferentes por piso, porta, gaveta), com volume e sensibilidade em “Sons e controles”. Sem porta marcada, o app abre passagens entre cômodos vizinhos e uma entrada na sala.
 - **Inventário com previsão**: cada item tem a quantidade em casa, o tamanho (g, ml, L, un.), o preço (com preço por kg/L), a validade e uma foto. “Abri” e “Acabou” medem quanto cada um dura (média das últimas 5 vezes); com isso o app prevê quando vai acabar e **põe na lista de compras antes de faltar**. Comprar pela lista soma no estoque sozinho. Também por texto: “acabou o leite”, “abri o shampoo”.
 - **Guarda-roupa com fotos** (a miniatura é reduzida no navegador) e **look do dia**: “não sei o que vestir” → o Lumi pergunta para onde você vai e monta o look com as suas peças, pela ocasião, pelo clima da sua cidade e pelo que você usou há pouco; “Outro” troca as peças. Mostra as peças paradas há 6 meses.
 - **Livros**: lendo, quero ler, lidos e emprestados; ritmo de leitura, previsão de término e meta do ano.
@@ -206,7 +206,8 @@ Projeto-Life_PROMPT-IA/
 │   ├── ui_vida.html     Metas, Hábitos, Tarefas, Compras, Agenda, Documentos, Notas, Assistente, Módulos
 │   ├── ui_extras.html   telas das funções novas (extrato, cartões, orçamento, HE, IR, comparar, revisão…)
 │   ├── ui_casa.html     mapa da casa, inventário, carro, guarda-roupa, livros, lugares e viagens
-│   ├── ui_casa3d.html   a casa em 3D (Three.js): ver de cima e andar dentro
+│   ├── ui_casa3d.html   a casa em 3D (Three.js): ver de cima e andar dentro (mouse, toque, controle)
+│   ├── ui_som.html      sons gerados no aparelho (Web Audio) e ajustes de som e controle
 │   ├── ui_app.html      tela “Servidor & sincronização” (só no app do PC e do celular)
 │   └── ui_lumi.html     o mascote Lumi (3D + SVG) e o chat flutuante
 ├── app/                 app do PC e do celular: web/ (núcleo no Worker + SQLite), src-tauri/ (Tauri 2), ícone
@@ -250,7 +251,7 @@ As colunas estão em [`src/01_Schema.js`](src/01_Schema.js) e são lidas pelo no
 ### Desenvolver no PC
 ```bash
 cd Projeto-Life_PROMPT-IA
-npm test              # 122 testes: salário, impostos, benefícios, quant, carteira, crédito, extrato, cartão, IR, casa, casa 3D, look, rodízio, viagens, sincronização, login, comandos…
+npm test              # 124 testes: salário, impostos, benefícios, quant, carteira, crédito, extrato, cartão, IR, casa, casa 3D, look, rodízio, viagens, sincronização, login, comandos…
 npm run importar      # converte uma planilha de folha (.xlsx) num backup do Life em dados/
 npm run importar:contas  # converte uma planilha de contas (.xlsx) num backup em dados/ (modo mesclar)
 npm run preview       # gera dist/preview.html: abra no navegador

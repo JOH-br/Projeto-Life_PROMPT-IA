@@ -72,24 +72,40 @@ Object.assign(Svc, {
     Db.all('LIVROS').filter(l => l.LocalID).forEach(l => { contagem[l.LocalID] = (contagem[l.LocalID] || 0) + 1; });
     return {
       hoje, locais: locais.map(l => Object.assign({}, l, { qtd: contagem[l.ID] || 0, alerta: itens.some(i => i.LocalID === l.ID && i.sit.status !== 'ok') })),
-      itens, tiposMovel: TIPOS_MOVEL, unidades: UNIDADES_CASA, categorias: CATEGORIAS_CASA, planta: Casa.planta3d(locais),
+      itens, tiposMovel: TIPOS_MOVEL, pisos: PISOS_CASA, unidades: UNIDADES_CASA, categorias: CATEGORIAS_CASA, planta: Casa.planta3d(locais),
       resumo: { total: itens.length, acabando: itens.filter(i => i.sit.comprar).length, vencendo: itens.filter(i => i.sit.status === 'vencendo').length, foraDaLista: itens.filter(i => i.sit.comprar && !i.naLista).length }
     };
   },
 
   salvarLocal(p) {
     const tipo = p.Tipo === 'movel' ? 'movel' : 'comodo';
-    const reg = { Nome: String(p.Nome || (tipo === 'movel' ? (TIPOS_MOVEL[p.Movel] || TIPOS_MOVEL.outro).nome : 'Cômodo')).trim(), Tipo: tipo, Movel: tipo === 'movel' ? (TIPOS_MOVEL[p.Movel] ? p.Movel : 'outro') : '', Pai: tipo === 'movel' ? (p.Pai || '') : '' };
-    ['X', 'Y', 'L', 'A'].forEach(k => { if (p[k] !== undefined && p[k] !== '') reg[k] = Math.max(k === 'L' || k === 'A' ? 1 : 0, Math.round(U.num(p[k]))); });
+    // editando: só muda o que veio (pintar não pode renomear nem tirar do cômodo)
+    const atual = p.ID ? Db.all('CASA_Locais').find(l => l.ID === p.ID) || null : null;
+    const reg = { Tipo: tipo };
+    if (!atual || p.Movel !== undefined) reg.Movel = tipo === 'movel' ? (TIPOS_MOVEL[p.Movel] ? p.Movel : 'outro') : '';
+    if (!atual || p.Nome !== undefined) reg.Nome = String(p.Nome || (tipo === 'movel' ? (TIPOS_MOVEL[reg.Movel || (atual || {}).Movel] || TIPOS_MOVEL.outro).nome : 'Cômodo')).trim();
+    if (!atual || p.Pai !== undefined) reg.Pai = tipo === 'movel' ? (p.Pai || '') : '';
+    // abertura na parede pode ser fina (L ou A = 0: fica só em cima da linha)
+    const fina = tipo === 'movel' && (TIPOS_MOVEL[reg.Movel !== undefined ? reg.Movel : (atual || {}).Movel] || {}).estrutura;
+    ['X', 'Y', 'L', 'A'].forEach(k => { if (p[k] !== undefined && p[k] !== '') reg[k] = Math.max(k === 'L' || k === 'A' ? (fina ? 0 : 1) : 0, Math.round(U.num(p[k]))); });
     if (p.Cor !== undefined) reg.Cor = p.Cor;
+    // acabamento do cômodo no 3D: piso, cor das paredes, do teto e a parede de destaque ("n:#cor")
+    if (tipo === 'comodo') {
+      if (p.Piso !== undefined) reg.Piso = PISOS_CASA[p.Piso] ? p.Piso : '';
+      ['Parede', 'Teto'].forEach(k => { if (p[k] !== undefined) reg[k] = /^#[0-9a-f]{6}$/i.test(String(p[k])) ? String(p[k]) : ''; });
+      if (p.Destaque !== undefined) reg.Destaque = /^[nslo]:#[0-9a-f]{6}$/i.test(String(p.Destaque)) ? String(p.Destaque) : '';
+    }
     if (p.Obs !== undefined) reg.Obs = p.Obs;
     if (p.ID) return Db.update('CASA_Locais', p.ID, reg);
     return Db.insert('CASA_Locais', Object.assign({ X: 0, Y: 0, L: tipo === 'movel' ? 2 : 6, A: tipo === 'movel' ? 2 : 5, Ordem: Db.all('CASA_Locais').length }, reg));
   },
   /** Vários de uma vez (arrastar no mapa). */
   moverLocais(p) {
+    const atuais = {}; Db.all('CASA_Locais').forEach(l => { atuais[l.ID] = l; });
     (p.locais || []).forEach(l => {
-      const o = { X: Math.round(U.num(l.X)), Y: Math.round(U.num(l.Y)), L: Math.max(1, Math.round(U.num(l.L))), A: Math.max(1, Math.round(U.num(l.A))) };
+      const min = (TIPOS_MOVEL[(atuais[l.ID] || {}).Movel] || {}).estrutura ? 0 : 1;   // abertura pode ser fina
+      const o = { X: Math.round(U.num(l.X)), Y: Math.round(U.num(l.Y)), L: Math.max(min, Math.round(U.num(l.L))), A: Math.max(min, Math.round(U.num(l.A))) };
+      if (!o.L && !o.A) o.A = 1;
       if (l.Pai !== undefined) o.Pai = l.Pai;
       Db.update('CASA_Locais', l.ID, o);
     });

@@ -48,7 +48,7 @@ const SCHEMA = {
   NOTAS: 'ID:t Titulo:t Texto:t Tags:t Fixada:b AtualizadoEm:t CriadoEm:t',
   LIFE_Itens: 'ID:t Modulo:t Titulo:t Detalhe:t Data:d Feito:b Prioridade:t Valor:n Repetir:t Categoria:t CriadoEm:t Hora:t Pai:t CasaID:t',
   // casa: cômodos e móveis (mapa num grid), itens com estoque e eventos (abriu / acabou / entrou)
-  CASA_Locais: 'ID:t Nome:t Tipo:t Movel:t Pai:t X:n Y:n L:n A:n Cor:t Ordem:n Obs:t CriadoEm:t',
+  CASA_Locais: 'ID:t Nome:t Tipo:t Movel:t Pai:t X:n Y:n L:n A:n Cor:t Ordem:n Obs:t CriadoEm:t Piso:t Parede:t Teto:t Destaque:t',
   CASA_Itens: 'ID:t Nome:t Categoria:t LocalID:t Quantidade:n Unidade:t Tamanho:n Minimo:n Antecedencia:n DuracaoDias:n Validade:d Preco:n Marca:t FotoID:t AutoLista:b Ativo:b AjusteEm:t Obs:t CriadoEm:t',
   CASA_Eventos: 'ID:t ItemID:t Data:d Tipo:t Qtd:n Obs:t CriadoEm:t',
   ROUPAS: 'ID:t Nome:t Tipo:t Cor:t Estilo:t Estacao:t Quantidade:n Tamanho:t Marca:t LocalID:t FotoID:t UltimoUso:d Usos:n Ativo:b Obs:t CriadoEm:t',
@@ -140,7 +140,7 @@ const MODULOS = [
     resumo: 'Lista de mercado com preço e histórico de preços por item; o que foi comprado vira gasto com um toque.',
     proximos: [] },
   { id: 'casa', nome: 'Casa', icone: '🏡', status: 'ativo',
-    resumo: 'Mapa da casa (cômodos e móveis), inventário com quantidade em un./g/ml, validade e foto; cada "acabou" ensina quanto o item dura e o que vai acabar entra sozinho na lista de compras. Carro com aviso de rodízio.',
+    resumo: 'Casa em 3D para andar dentro (mouse, toque ou controle), com portas e janelas onde você quiser, pintura, piso e decoração; mapa 2D, inventário com quantidade em un./g/ml, validade e foto; cada "acabou" ensina quanto o item dura e o que vai acabar entra sozinho na lista de compras. Carro com aviso de rodízio.',
     proximos: [] },
   { id: 'roupas', nome: 'Guarda-roupa', icone: '👕', status: 'ativo',
     resumo: 'Peças com tipo, cor, estilo, quantidade e foto; o look do dia pela ocasião e pelo clima (e pela IA, se ligada), sem repetir o de ontem; peças paradas há 6 meses.',
