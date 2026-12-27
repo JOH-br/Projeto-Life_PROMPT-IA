@@ -10,7 +10,7 @@ const vm = require('vm');
 
 const SRC = path.join(__dirname, '..', 'src');
 const CORE = ['00_Util.js', '01_Schema.js', '10_Payroll.js', '11_Finance.js', '12_Insights.js', '13_Beneficios.js', '14_Quant.js', '15_Invest.js',
-  '16_Planos.js', '17_Vida.js', '18_Mercado.js', '19_Credito.js', '23_Extras.js', '25_Casa.js', '20_Services.js', '21_SvcMais.js', '22_SvcCredito.js', '24_SvcExtras.js', '26_SvcCasa.js', '27_Sync.js', '30_Api.js'];
+  '16_Planos.js', '17_Vida.js', '18_Mercado.js', '19_Credito.js', '23_Extras.js', '25_Casa.js', '28_Quadro.js', '20_Services.js', '21_SvcMais.js', '22_SvcCredito.js', '24_SvcExtras.js', '26_SvcCasa.js', '29_SvcQuadro.js', '27_Sync.js', '30_Api.js'];
 
 function load(opts) {
   const ctx = vm.createContext({ console });

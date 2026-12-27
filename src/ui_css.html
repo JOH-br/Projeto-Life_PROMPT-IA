@@ -387,6 +387,48 @@
     .chart.anim path.ln { stroke-dashoffset: 0; }
   }
 
+  /* ── quadro (Kanban) ── */
+  .qd-projetos { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 10px; scrollbar-width: thin; align-items: center; }
+  .qd-proj { --pc: var(--muted); display: inline-flex; align-items: center; gap: 7px; flex: none; padding: 7px 12px; border-radius: 99px; border: 1px solid var(--line); background: var(--card); color: var(--ink-2); font-weight: 600; cursor: pointer; transition: border-color .2s, background .2s, transform .15s var(--ease); }
+  .qd-proj:hover { transform: translateY(-1px); }
+  .qd-proj.on { border-color: var(--pc); background: color-mix(in srgb, var(--pc) 12%, var(--card)); color: var(--ink); }
+  .qd-proj small { color: var(--muted); font-weight: 600; }
+  .qd-cor { width: 10px; height: 10px; border-radius: 50%; background: var(--pc); }
+  .qd-barra { display: inline-block; width: 46px; height: 5px; border-radius: 99px; background: var(--line-2); overflow: hidden; }
+  .qd-barra > span { display: block; height: 100%; background: var(--pc, var(--brand)); border-radius: 99px; transition: width .6s var(--ease); }
+  .qd-barra.grande { display: block; width: 100%; height: 8px; margin-top: 10px; }
+  .qd-proj-card { --pc: var(--brand); border-left: 4px solid var(--pc); margin-bottom: 12px; }
+  .quadro { display: flex; gap: 12px; align-items: flex-start; overflow-x: auto; padding: 2px 2px 14px; scroll-snap-type: x proximity; min-height: 240px; }
+  .qd-col { flex: 0 0 280px; scroll-snap-align: start; background: var(--card-2); border: 1px solid var(--line-2); border-radius: var(--r-lg); padding: 10px; display: flex; flex-direction: column; gap: 8px; transition: border-color .2s, background .2s, box-shadow .2s; }
+  .qd-col > header { display: flex; align-items: center; gap: 8px; padding: 2px 4px; min-height: 30px; }
+  .qd-col.fim > header b { color: var(--green); }
+  .qd-col.alvo { border-color: var(--brand); background: var(--brand-soft); box-shadow: 0 0 0 3px var(--brand-soft); }
+  .qd-cards { display: flex; flex-direction: column; gap: 8px; min-height: 48px; }
+  .qd-vazio { border: 1.5px dashed var(--line); border-radius: var(--r-md); padding: 14px; text-align: center; color: var(--muted); font-size: 13px; }
+  .qd-card { --pc: transparent; position: relative; background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--pc); border-radius: var(--r-md); padding: 10px 12px; box-shadow: var(--sh-1); cursor: grab; touch-action: pan-x pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; transition: transform .2s var(--ease), box-shadow .2s, opacity .2s; }
+  .qd-card:hover { box-shadow: var(--sh-2, var(--sh-1)); transform: translateY(-1px); }
+  .qd-card:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+  .qd-card .t { font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+  .qd-card.feito .t { text-decoration: line-through; color: var(--muted); }
+  .qd-card .qd-det { margin-top: 3px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .qd-meta { gap: 5px; margin-top: 7px; }
+  .qd-meta:empty { display: none; }
+  .qd-pchip { border-left: 3px solid var(--pc); }
+  .qd-card.arrastando { display: none; }
+  .qd-card.fantasma { position: fixed; left: 0; top: 0; z-index: 1000; pointer-events: none; box-shadow: 0 18px 40px rgba(15, 23, 42, .28); opacity: .96; cursor: grabbing; transition: none; }
+  .qd-vaga { border: 2px dashed var(--brand); border-radius: var(--r-md); background: var(--brand-soft); animation: qdVaga .18s var(--ease); }
+  body.qd-movendo, body.qd-movendo * { cursor: grabbing !important; }
+  .qd-card.chegou { animation: qdChegou .5s var(--ease); }
+  .qd-card.concluiu { animation: qdConcluiu .8s var(--ease); }
+  .qd-add .inp { width: 100%; background: transparent; border-style: dashed; }
+  .qd-add .inp:focus { background: var(--card); border-style: solid; }
+  .qd-nova-col { flex: 0 0 160px; align-self: stretch; min-height: 90px; border: 1.5px dashed var(--line); border-radius: var(--r-lg); background: transparent; color: var(--muted); font-weight: 600; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; justify-content: center; }
+  .qd-nova-col:hover { border-color: var(--brand); color: var(--brand); }
+  @keyframes qdVaga { from { opacity: 0; transform: scaleY(.6); } }
+  @keyframes qdChegou { 0% { transform: scale(.94); box-shadow: 0 0 0 0 var(--brand-soft); } 60% { transform: scale(1.03); box-shadow: 0 0 0 6px var(--brand-soft); } 100% { transform: none; } }
+  @keyframes qdConcluiu { 0% { transform: scale(.92); background: var(--green-soft); } 40% { transform: scale(1.04); background: var(--green-soft); } 100% { transform: none; } }
+  @media (max-width: 720px) { .qd-col { flex-basis: 82vw; } }
+
   /* ── celular ── */
 
   /* ── funções novas: extrato, cartões, orçamento, HE, IR, revisão, saúde, anexos, Markdown ── */

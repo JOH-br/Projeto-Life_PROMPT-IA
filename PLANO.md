@@ -46,10 +46,10 @@ Regras de sempre: núcleo puro testado em Node; nada de dado real nos arquivos; 
 - [x] Sons leves também no resto do app (concluir tarefa, salvar, alerta) — opcional na mesma chave
 
 ## 2. Kanban e projetos
-- [ ] Visão em quadro das Tarefas: A fazer / Fazendo / Feito + colunas próprias
-- [ ] Arrastar cartões entre colunas (mouse e toque), ordem salva
-- [ ] Projetos agrupando tarefas, com progresso; projeto ligado a meta move a meta
-- [ ] Animação ao mover/concluir
+- [x] Visão em quadro das Tarefas: A fazer / Fazendo / Feito + colunas próprias
+- [x] Arrastar cartões entre colunas (mouse e toque), ordem salva
+- [x] Projetos agrupando tarefas, com progresso; projeto ligado a meta move a meta
+- [x] Animação ao mover/concluir
 
 ## 3. Estudos
 ### 3.1 Faculdade (Moodle)

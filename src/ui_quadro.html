@@ -1,0 +1,225 @@
+<script>
+/* ─────────────── Quadro (Kanban) das tarefas ───────────────
+   Colunas A fazer / Fazendo / (suas colunas) / Feito. Arrastar com o mouse
+   ou, no celular, segurar o cartão e arrastar. Projetos agrupam as tarefas e
+   podem mover uma meta (% concluído). */
+S.qdProjeto = S.qdProjeto || '';
+const qd$ = (s, r) => (r || document).querySelector(s);
+const qd$$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+let qdOuvintes = null; // AbortController dos ouvintes da janela (troca a cada render)
+
+async function vQuadro() {
+  const q = await call('quadro', { projeto: S.qdProjeto });
+  window._quadro = q;
+  const proj = S.qdProjeto && S.qdProjeto !== 'sem' ? q.projetos.find(p => p.id === S.qdProjeto) : null;
+  if (S.qdProjeto && S.qdProjeto !== 'sem' && !proj) S.qdProjeto = '';
+  $('#main').innerHTML = `${demoBanner()}<div class="row between wrap"><h1>Tarefas</h1>${trocaVistaTarefas('quadro')}</div>
+    <p class="sub">Arraste os cartões entre as colunas${'ontouchstart' in window ? ' (no celular, segure o cartão e arraste)' : ''}. Levar para <b>Feito</b> conclui a tarefa.</p>
+    <div class="qd-projetos" role="toolbar" aria-label="Projetos">
+      <button class="qd-proj ${!S.qdProjeto ? 'on' : ''}" onclick="filtraProjeto('')">Todos</button>
+      ${q.projetos.map(p => `<button class="qd-proj ${S.qdProjeto === p.id ? 'on' : ''}" style="--pc:${p.cor}" onclick="filtraProjeto('${p.id}')" title="${p.feitos}/${p.total} concluídas"><i class="qd-cor"></i>${esc(p.nome)}<span class="qd-barra"><span style="width:${p.pct}%"></span></span><small>${p.pct}%</small></button>`).join('')}
+      <button class="qd-proj ${S.qdProjeto === 'sem' ? 'on' : ''}" onclick="filtraProjeto('sem')">Sem projeto</button>
+      <button class="btn sm ghost" onclick="novoProjeto()">${ic('plus')}Projeto</button>
+    </div>
+    ${proj ? `<div class="card qd-proj-card" style="--pc:${proj.cor}"><div class="row between wrap"><div><b>${esc(proj.nome)}</b><div class="muted small">${proj.feitos} de ${proj.total} tarefa(s) concluída(s)${proj.metaId ? ' · move a meta do projeto' : ''}</div></div><div class="row"><span class="num" style="font-size:22px">${proj.pct}%</span><button class="btn sm ghost" onclick="novoProjeto('${proj.id}')" aria-label="editar projeto">${ic('edit')}</button></div></div><div class="qd-barra grande"><span style="width:${proj.pct}%"></span></div></div>` : ''}
+    <div class="quadro" id="quadro">${q.colunas.map(c => `<section class="qd-col ${c.fim ? 'fim' : ''}" data-col="${c.id}" aria-label="${esc(c.nome)}">
+      <header><b>${esc(c.nome)}</b><span class="chip">${c.cards.length}</span>${c.propria ? `<span class="grow"></span><button class="btn sm ghost" onclick="renomearColuna('${c.id}')" aria-label="renomear coluna">${ic('edit')}</button><button class="btn sm ghost danger" onclick="excluirColuna('${c.id}')" aria-label="apagar coluna">${ic('trash')}</button>` : ''}</header>
+      <div class="qd-cards">${c.cards.map(cartaoQuadro).join('') || `<div class="qd-vazio">${c.fim ? 'Solte aqui para concluir' : 'Nada aqui'}</div>`}</div>
+      ${c.fim ? '' : `<form class="qd-add" data-col="${c.id}"><input class="inp" name="t" placeholder="+ tarefa" aria-label="nova tarefa em ${esc(c.nome)}"></form>`}
+    </section>`).join('')}
+    <button class="qd-nova-col" onclick="novaColuna()">${ic('plus')}Coluna</button></div>`;
+  qd$$('#quadro .qd-add').forEach(f => f.addEventListener('submit', async e => {
+    e.preventDefault();
+    const t = f.elements.t.value.trim();
+    if (!t) return;
+    const pid = S.qdProjeto && S.qdProjeto !== 'sem' ? S.qdProjeto : '';
+    await run('itens.salvar', { Modulo: 'tarefas', Titulo: t, Coluna: f.dataset.col, ProjetoID: pid });
+    await vQuadro();
+    const nf = $(`#quadro .qd-add[data-col="${f.dataset.col}"] input`);
+    if (nf) nf.focus();
+  }));
+  ligaArrastoQuadro($('#quadro'));
+}
+
+function cartaoQuadro(c) {
+  const pr = c.prioridade === 'alta' ? '<span class="chip alerta">alta</span>' : c.prioridade === 'baixa' ? '<span class="chip">baixa</span>' : '';
+  return `<article class="qd-card ${c.feito ? 'feito' : ''}" data-id="${c.id}" tabindex="0" style="${c.projeto ? '--pc:' + c.projeto.cor : ''}" aria-label="${esc(c.titulo)}">
+    <div class="t">${esc(c.titulo)}</div>
+    ${c.detalhe ? `<div class="muted small qd-det">${esc(c.detalhe)}</div>` : ''}
+    <div class="row wrap qd-meta">${pr}${c.data ? `<span class="chip ${c.atrasada ? 'vencida' : ''}">${ic('calendar')}${c.atrasada ? 'atrasada · ' : ''}${dBr(c.data)}</span>` : ''}${c.repetir ? `<span class="chip dica">${ic('repeat')}</span>` : ''}${c.subs.total ? `<span class="chip ${c.subs.feitos === c.subs.total ? 'ok' : ''}">${c.subs.feitos}/${c.subs.total}</span>` : ''}${c.projeto && !S.qdProjeto ? `<span class="chip qd-pchip">${esc(c.projeto.nome)}</span>` : ''}</div>
+  </article>`;
+}
+
+function filtraProjeto(id) { S.qdProjeto = id; vQuadro(); }
+
+/* ── arrastar: mouse (após 5px) e toque (segurar 260ms) ── */
+function ligaArrastoQuadro(raiz) {
+  let ar = null; // { card, id, x0, y0, dx, dy, fant, vaga, ativo, toque, timer }
+  if (qdOuvintes) qdOuvintes.abort();
+  qdOuvintes = new AbortController();
+  const sinal = qdOuvintes.signal;
+  const limpar = () => {
+    if (!ar) return;
+    clearTimeout(ar.timer);
+    if (ar.fant) ar.fant.remove();
+    if (ar.card) ar.card.classList.remove('arrastando');
+    qd$$('.qd-col.alvo', raiz).forEach(c => c.classList.remove('alvo'));
+    document.body.classList.remove('qd-movendo');
+    cancelAnimationFrame(ar.raf);
+    ar = null;
+  };
+  const comecar = () => {
+    ar.ativo = true;
+    const r = ar.card.getBoundingClientRect();
+    ar.dx = ar.x0 - r.left; ar.dy = ar.y0 - r.top;
+    ar.fant = ar.card.cloneNode(true);
+    ar.fant.className += ' fantasma';
+    ar.fant.style.width = r.width + 'px';
+    document.body.appendChild(ar.fant);
+    ar.vaga = document.createElement('div');
+    ar.vaga.className = 'qd-vaga';
+    ar.vaga.style.height = r.height + 'px';
+    ar.card.after(ar.vaga);
+    ar.card.classList.add('arrastando');
+    document.body.classList.add('qd-movendo');
+    if (navigator.vibrate && ar.toque) navigator.vibrate(12);
+    if (window.Som) Som.tocar('clique');
+    rolarBordas();
+  };
+  const mover = (x, y) => {
+    ar.x = x; ar.y = y;
+    ar.fant.style.transform = `translate(${x - ar.dx}px,${y - ar.dy}px) rotate(2.5deg)`;
+    const sob = document.elementFromPoint(x, y); // o fantasma não recebe toque (pointer-events: none)
+    const col = sob && sob.closest('.qd-col');
+    qd$$('.qd-col.alvo', raiz).forEach(c => { if (c !== col) c.classList.remove('alvo'); });
+    if (!col) return;
+    col.classList.add('alvo');
+    const lista = qd$('.qd-cards', col);
+    const vazio = qd$('.qd-vazio', lista);
+    if (vazio) vazio.remove();
+    const outros = qd$$('.qd-card:not(.arrastando)', lista);
+    const antes = outros.find(c => { const r = c.getBoundingClientRect(); return y < r.top + r.height / 2; });
+    if (antes) { if (antes.previousElementSibling !== ar.vaga) lista.insertBefore(ar.vaga, antes); }
+    else if (lista.lastElementChild !== ar.vaga) lista.appendChild(ar.vaga);
+  };
+  // perto da borda do quadro, rola para o lado (e a página para cima/baixo)
+  const rolarBordas = () => {
+    if (!ar || !ar.ativo) return;
+    if (ar.x !== undefined) {
+      const r = raiz.getBoundingClientRect(), m = 48;
+      if (ar.x < r.left + m) raiz.scrollLeft -= 12; else if (ar.x > r.right - m) raiz.scrollLeft += 12;
+      if (ar.y < 60) window.scrollBy(0, -10); else if (ar.y > innerHeight - 60) window.scrollBy(0, 10);
+    }
+    ar.raf = requestAnimationFrame(rolarBordas);
+  };
+  const soltar = async () => {
+    const a = ar;
+    if (!a || !a.ativo) { limpar(); return; }
+    const col = a.vaga.closest('.qd-col');
+    const para = col ? col.dataset.col : null;
+    // posição = o cartão que fica logo depois (vale também com filtro de projeto)
+    let prox = a.vaga.nextElementSibling;
+    while (prox && (prox === a.card || !prox.classList.contains('qd-card'))) prox = prox.nextElementSibling;
+    const antes = prox ? prox.dataset.id : '';
+    const deCol = a.card.closest('.qd-col').dataset.col;
+    // otimista: o cartão já fica onde foi solto
+    a.vaga.replaceWith(a.card);
+    limpar();
+    if (!para) return;
+    const id = a.id;
+    const feito = para === 'feito' && deCol !== 'feito';
+    try {
+      const r = await run('quadro.mover', { ID: id, Coluna: para, Antes: antes, projeto: S.qdProjeto });
+      if (feito && window.Som) Som.tocar('concluir'); else if (window.Som) Som.tocar('ok');
+      if (navigator.vibrate) navigator.vibrate(feito ? [10, 40, 18] : 8);
+      if (r && r.repetiu) toast('Tarefa que se repete: foi para a próxima data');
+    } catch (e) { /* run já avisou */ }
+    await vQuadro();
+    const novo = $(`#quadro .qd-card[data-id="${id}"]`);
+    if (novo) { novo.classList.add(feito ? 'concluiu' : 'chegou'); setTimeout(() => novo.classList.remove('concluiu', 'chegou'), 900); }
+  };
+
+  raiz.addEventListener('pointerdown', e => {
+    const card = e.target.closest('.qd-card');
+    if (!card || e.button > 0 || ar) return;
+    ar = { card, id: card.dataset.id, x0: e.clientX, y0: e.clientY, toque: e.pointerType !== 'mouse', ativo: false };
+    if (ar.toque) ar.timer = setTimeout(() => { if (ar && !ar.ativo && !ar.cancelado) { comecar(); mover(ar.x0, ar.y0); } }, 260);
+  });
+  window.addEventListener('pointermove', e => {
+    if (!ar) return;
+    if (!ar.ativo) {
+      const d = Math.hypot(e.clientX - ar.x0, e.clientY - ar.y0);
+      if (ar.toque) { if (d > 10) { ar.cancelado = true; clearTimeout(ar.timer); ar = null; } return; } // rolou a tela
+      if (d < 5) return;
+      comecar();
+    }
+    e.preventDefault();
+    mover(e.clientX, e.clientY);
+  }, { passive: false, signal: sinal });
+  window.addEventListener('pointerup', e => {
+    if (!ar) return;
+    if (!ar.ativo) { const id = ar.id; limpar(); if (!e.target.closest('button,input,a')) editarItem(id); return; }
+    soltar();
+  }, { signal: sinal });
+  window.addEventListener('pointercancel', () => { if (ar && !ar.ativo) limpar(); }, { signal: sinal });
+  // enquanto arrasta com o dedo, a página não rola
+  raiz.addEventListener('touchmove', e => { if (ar && ar.ativo) e.preventDefault(); }, { passive: false });
+  raiz.addEventListener('contextmenu', e => { if (e.target.closest('.qd-card')) e.preventDefault(); });
+  // teclado: Enter abre; Shift+setas move entre colunas
+  raiz.addEventListener('keydown', async e => {
+    const card = e.target.closest && e.target.closest('.qd-card');
+    if (!card) return;
+    if (e.key === 'Enter') { editarItem(card.dataset.id); return; }
+    if (!e.shiftKey || !/^Arrow(Left|Right)$/.test(e.key)) return;
+    e.preventDefault();
+    const cols = qd$$('.qd-col', raiz).map(c => c.dataset.col);
+    const i = cols.indexOf(card.closest('.qd-col').dataset.col) + (e.key === 'ArrowRight' ? 1 : -1);
+    if (i < 0 || i >= cols.length) return;
+    await run('quadro.mover', { ID: card.dataset.id, Coluna: cols[i], Indice: 9999, projeto: S.qdProjeto });
+    await vQuadro();
+    const n = $(`#quadro .qd-card[data-id="${card.dataset.id}"]`);
+    if (n) { n.focus(); n.classList.add('chegou'); }
+  });
+}
+
+/* ── colunas próprias ── */
+function novaColuna() {
+  form('Nova coluna', [{ name: 'Nome', label: 'Nome', ph: 'Ex.: Esperando, Revisar' }],
+    async fd => { await run('quadro.coluna.salvar', fd, 'Coluna criada'); vQuadro(); });
+}
+function renomearColuna(id) {
+  const c = window._quadro.colunas.find(x => x.id === id);
+  form('Renomear coluna', [{ name: 'Nome', label: 'Nome', value: c ? c.nome : '' }],
+    async fd => { await run('quadro.coluna.salvar', Object.assign({ ID: id }, fd), 'Salva'); vQuadro(); });
+}
+async function excluirColuna(id) {
+  if (!confirm('Apagar a coluna? As tarefas dela voltam para "A fazer".')) return;
+  await run('quadro.coluna.excluir', { ID: id }, 'Coluna apagada');
+  vQuadro();
+}
+
+/* ── projetos ── */
+async function novoProjeto(id) {
+  const lista = (window._quadro && window._quadro.projetos) || await call('projetos.listar');
+  const p = id ? lista.find(x => x.id === id) : null;
+  const campos = [
+    { name: 'Nome', label: 'Nome', value: p ? p.nome : '', ph: 'Ex.: Reforma do quarto, TCC' },
+    { name: 'Cor', label: 'Cor', type: 'color', value: p ? p.cor : CORES_QD[lista.length % CORES_QD.length] }
+  ];
+  if (!p || !p.metaId) campos.push(
+    { name: 'CriarMeta', label: 'Criar uma meta que acompanha o projeto (% concluído)', type: 'checkbox', value: !p },
+    { name: 'Prazo', label: 'Prazo da meta (opcional)', type: 'date' });
+  form(p ? 'Editar projeto' : 'Novo projeto', campos, async fd => {
+    const r = await run('projetos.salvar', Object.assign(p ? { ID: id } : {}, fd), p ? 'Salvo' : 'Projeto criado');
+    if (!p && r && r.ID) S.qdProjeto = r.ID;
+    vQuadro();
+  }, '', p ? { extraBtn: `<button type="button" class="btn danger" style="margin-right:auto" onclick="this.closest('.modal-bg').remove();excluirProjeto('${id}')">${ic('trash')}Apagar</button>` } : undefined);
+}
+const CORES_QD = ['#0d9488', '#2563eb', '#7c3aed', '#db2777', '#ea580c', '#ca8a04', '#16a34a', '#0891b2'];
+async function excluirProjeto(id) {
+  if (!confirm('Apagar o projeto? As tarefas continuam, só ficam sem projeto.')) return;
+  await run('projetos.excluir', { ID: id }, 'Projeto apagado');
+  S.qdProjeto = '';
+  vQuadro();
+}
+</script>

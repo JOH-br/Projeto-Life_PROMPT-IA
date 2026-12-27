@@ -104,7 +104,7 @@ Projeto pessoal feito com **engenharia de prompt**: o código foi escrito em par
 ### 🎯 Metas · ❤️ Hábitos & saúde · ✅ Tarefas · 🛒 Compras · 📅 Agenda · 📄 Documentos · 📝 Notas · 🤖 Assistente
 - **Metas** com prazo e ritmo (no ritmo, atrás, atrasada). Podem se atualizar sozinhas pelo saldo, pela carteira, pelo FGTS ou pelo patrimônio. **Revisão do mês** guiada (metas + 4 perguntas), salva como nota; o Início lembra no fim do mês.
 - **Hábitos** com meta semanal, sequência, recorde e grade de 16 semanas. **Saúde**: peso, sono, água, treino, passos, humor e pressão, com tendência por semana. **Remédios** com horários (cada dose para marcar, aviso de atrasada) e **consultas** (na agenda e, se quiser, no Google Agenda). **Sono × turno da noite**: compara o sono depois de uma noite trabalhada (pelo ponto) com os outros dias.
-- **Tarefas** com prioridade, data, repetição e **subtarefas** (concluir a tarefa conclui as filhas). **Compras** com preço por item e **histórico de preços** (último, mínimo, máximo, variação e gráfico); a compra feita **vira gasto** no Financeiro.
+- **Tarefas** com prioridade, data, repetição e **subtarefas** (concluir a tarefa conclui as filhas), em lista ou em **quadro (Kanban)**: A fazer / Fazendo / suas colunas / Feito, arrastar com o mouse ou segurando o dedo no celular (Shift+setas no teclado), ordem salva. **Projetos** agrupam tarefas com barra de progresso e podem mover uma **meta** (% concluído). **Compras** com preço por item e **histórico de preços** (último, mínimo, máximo, variação e gráfico); a compra feita **vira gasto** no Financeiro.
 - **Agenda**: tudo que tem data numa linha do tempo, incluindo contas, salário e vale previstos, 13º, férias, tarefas, consultas, documentos, metas e o seu Google Agenda. **Cria eventos** no Google Agenda (com lembrete), também a partir de tarefas e consultas.
 - **Documentos e validades** (CNH, seguro, garantia, IPVA…) com aviso antecipado e **anexo** (foto ou PDF) numa pasta `Life · anexos` do seu Drive. **Notas** em **Markdown com prévia**, busca, tags e fixar.
 - **Assistente (Lumi)**: lança por texto ou responde perguntas com os seus dados (Gemini; se o Google aposentar o modelo, o app passa sozinho para o seguinte). Sem a chave, responde com as dicas automáticas. **Resumo da manhã** por e-mail e/ou Telegram (saldo, contas, agenda, remédios, tarefas, alertas). **Bot no Telegram**: mesmos lançamentos por mensagem, `/resumo`, `/saldo`, `/contas`, `/tarefas`; só o seu chat é atendido.
@@ -204,6 +204,7 @@ Projeto-Life_PROMPT-IA/
 │   ├── ui_invest.html   Investimentos e Mercado
 │   ├── ui_planos.html   Planos e Ideias
 │   ├── ui_vida.html     Metas, Hábitos, Tarefas, Compras, Agenda, Documentos, Notas, Assistente, Módulos
+│   ├── ui_quadro.html   quadro (Kanban) das tarefas e projetos
 │   ├── ui_extras.html   telas das funções novas (extrato, cartões, orçamento, HE, IR, comparar, revisão…)
 │   ├── ui_casa.html     mapa da casa, inventário, carro, guarda-roupa, livros, lugares e viagens
 │   ├── ui_casa3d.html   a casa em 3D (Three.js): ver de cima e andar dentro (mouse, toque, controle)
@@ -237,7 +238,7 @@ Por isso o mesmo código roda no Apps Script, nos testes em Node, no navegador (
 - salário: `PONTO_Dias`, `SAL_Historico`, `FERIAS`;
 - investimentos e mercado: `INV_Ativos`, `INV_Movimentos`, `INV_Snapshots`, `MKT_Watchlist`, `MKT_Alertas`, `MKT_Eventos`;
 - planos e ideias: `PLAN_Planos`, `IDEIAS`;
-- vida: `METAS`, `HAB_Habitos`, `HAB_Registros`, `SAU_Medidas`, `DOC_Itens`, `NOTAS`, `LIFE_Itens` (tarefas, compras, remédios, consultas), `COMP_Precos`;
+- vida: `METAS`, `HAB_Habitos`, `HAB_Registros`, `SAU_Medidas`, `DOC_Itens`, `NOTAS`, `LIFE_Itens` (tarefas, compras, remédios, consultas), `COMP_Precos`, `QUADRO_Colunas`, `PROJETOS`;
 - casa: `CASA_Locais` (cômodos e móveis do mapa), `CASA_Itens`, `CASA_Eventos` (abriu, acabou, entrou), `ROUPAS`, `LIVROS`, `LUGARES`, `VIAGENS`, `FOTOS` (miniaturas);
 - `AI_Log`;
 - sincronização: toda tabela tem `SyncEm` (quando e de qual aparelho veio a edição) e `SyncSeq` (ordem no servidor); `SYNC_Excluidos` guarda as exclusões por 60 dias.
@@ -251,7 +252,7 @@ As colunas estão em [`src/01_Schema.js`](src/01_Schema.js) e são lidas pelo no
 ### Desenvolver no PC
 ```bash
 cd Projeto-Life_PROMPT-IA
-npm test              # 124 testes: salário, impostos, benefícios, quant, carteira, crédito, extrato, cartão, IR, casa, casa 3D, look, rodízio, viagens, sincronização, login, comandos…
+npm test              # 126 testes: salário, impostos, benefícios, quant, carteira, crédito, extrato, cartão, IR, casa, casa 3D, quadro, look, rodízio, viagens, sincronização, login, comandos…
 npm run importar      # converte uma planilha de folha (.xlsx) num backup do Life em dados/
 npm run importar:contas  # converte uma planilha de contas (.xlsx) num backup em dados/ (modo mesclar)
 npm run preview       # gera dist/preview.html: abra no navegador

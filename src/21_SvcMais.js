@@ -485,6 +485,12 @@ Object.assign(Svc, {
   valorVinculo(v, cache) {
     if (!v || v === 'manual') return null;
     if (v === 'saldo') return Svc.saldoAtual().valor;
+    // projeto do quadro: % das tarefas concluídas
+    if (/^projeto:/.test(v)) {
+      const id = v.slice(8), itens = Db.all('LIFE_Itens'), ids = {};
+      itens.forEach(i => { ids[i.ID] = 1; });
+      return Quadro.progresso(itens.filter(i => i.Modulo === 'tarefas' && i.ProjetoID === id && !(i.Pai && ids[i.Pai]))).pct;
+    }
     const snap = cache.snap || (cache.snap = Db.all('INV_Snapshots').sort((a, b) => (a.Data < b.Data ? 1 : -1))[0] || { Total: 0 });
     if (v === 'carteira') return snap.Total;
     if (v === 'fgts' || v === 'patrimonio') {

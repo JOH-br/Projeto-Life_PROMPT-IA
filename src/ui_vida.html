@@ -13,14 +13,18 @@ VIEWS.metas = async function () {
       <div class="row between"><div><span class="muted tiny">${esc((TIPOS_META.find(t => t[0] === m.tipo) || [0, m.tipo])[1])}</span><h2 style="margin:0">${esc(m.titulo)}</h2></div><span class="num" style="font-size:22px;font-weight:800">${m.pct}%</span></div>
       <div class="bar lg" style="margin:10px 0 6px"><i style="width:${m.pct}%;${m.pct >= 100 ? 'background:var(--green)' : ''}"></i></div>
       <div class="row between small"><span>${fmtV(m, m.atual)} <span class="muted">de ${fmtV(m, m.alvo)}</span></span>${m.ritmo ? `<span class="chip ${RITMO_CHIP[m.ritmo.status] || ''}">${esc(m.ritmo.status)}</span>` : ''}</div>
-      <div class="muted small" style="margin-top:6px">${m.prazo ? 'Prazo ' + dBrY(m.prazo) + (m.ritmo && m.ritmo.meses > 0 && m.pct < 100 ? ` · faltam ${m.ritmo.meses} mês(es) · precisa de ${fmtV(m, m.ritmo.porMes)}/mês` : '') : 'Sem prazo'}${m.vinculo !== 'manual' ? ' · ' + ic('link', 'sm') + ' ' + esc((VINCULOS.find(v => v[0] === m.vinculo) || [0, m.vinculo])[1]).toLowerCase() : ''}</div>
+      <div class="muted small" style="margin-top:6px">${m.prazo ? 'Prazo ' + dBrY(m.prazo) + (m.ritmo && m.ritmo.meses > 0 && m.pct < 100 ? ` · faltam ${m.ritmo.meses} mês(es) · precisa de ${fmtV(m, m.ritmo.porMes)}/mês` : '') : 'Sem prazo'}${m.vinculo !== 'manual' ? ' · ' + ic('link', 'sm') + ' ' + (/^projeto:/.test(m.vinculo) ? 'projeto do quadro' : esc((VINCULOS.find(v => v[0] === m.vinculo) || [0, m.vinculo])[1]).toLowerCase()) : ''}</div>
       ${m.ritmo && m.prazo ? `<div class="tiny muted">tempo decorrido ${Math.round(m.ritmo.tempoPct)}% · progresso ${m.pct}%</div>` : ''}
       <div class="row" style="justify-content:flex-end;margin-top:8px">${m.vinculo === 'manual' ? `<button class="btn sm pri" onclick="atualizarMeta('${m.id}')">Atualizar valor</button>` : ''}<button class="btn sm ghost" onclick="novaMeta('${m.id}')" aria-label="editar">${ic('edit')}</button><button class="btn sm ghost danger" onclick="excluir('metas.excluir','${m.id}')" aria-label="excluir">${ic('trash')}</button></div></div>`).join('')}</div>`
       : '<div class="card"><div class="empty">Nenhuma meta. Exemplos: reserva de emergência (6× despesas), entrada do apê, peso, curso.</div></div>'}`;
 };
 
-function novaMeta(id) {
+async function novaMeta(id) {
   const m = id ? (window._metas || []).find(x => x.id === id) : null;
+  // projetos do quadro também movem uma meta (% concluído)
+  let projs = [];
+  try { projs = await call('projetos.listar'); } catch (e) { /* sem projetos */ }
+  const vinculos = VINCULOS.concat(projs.map(p => ['projeto:' + p.id, 'Projeto: ' + p.nome + ' (% concluído)']));
   form(m ? 'Editar meta' : 'Nova meta', [
     { name: 'Titulo', label: 'Meta', value: m ? m.titulo : '', ph: 'Ex.: Entrada do apartamento' },
     { name: 'Tipo', label: 'Tipo', type: 'select', value: m ? m.tipo : 'financeira', options: TIPOS_META },
@@ -29,7 +33,7 @@ function novaMeta(id) {
     { name: 'Atual', label: 'Valor atual', type: 'dec', value: m ? m.atual : 0 },
     { name: 'Unidade', label: 'Unidade', value: m ? m.unidade : 'R$', ph: 'R$, kg, livros, horas…' },
     { name: 'Prazo', label: 'Prazo', type: 'date', value: m ? m.prazo : '' },
-    { name: 'Vinculo', label: 'Atualizar automaticamente com', type: 'select', value: m ? m.vinculo : 'manual', options: VINCULOS }
+    { name: 'Vinculo', label: 'Atualizar automaticamente com', type: 'select', value: m ? m.vinculo : 'manual', options: vinculos }
   ], async fd => { await run('metas.salvar', Object.assign({ ID: m ? m.id : undefined }, fd), 'Meta salva'); render(); });
 }
 function atualizarMeta(id) {
@@ -93,7 +97,10 @@ function novaMedida() {
 const PRI = { alta: ['alerta', 'alta'], media: ['', 'média'], baixa: ['', 'baixa'] };
 const REPETIR = [['', 'não repete'], ['diaria', 'todo dia'], ['semanal', 'toda semana'], ['mensal', 'todo mês'], ['anual', 'todo ano']];
 
-VIEWS.tarefas = () => vItens('tarefas');
+try { S.tarefasVista = localStorage.getItem('life-tarefas-vista') || 'quadro'; } catch (e) { S.tarefasVista = 'quadro'; }
+VIEWS.tarefas = () => (S.tarefasVista === 'lista' ? vItens('tarefas') : vQuadro());
+function vistaTarefas(v) { S.tarefasVista = v; try { localStorage.setItem('life-tarefas-vista', v); } catch (e) { /* */ } render(); }
+const trocaVistaTarefas = v => `<div class="seg-btn" role="group" aria-label="Ver como"><button class="${v === 'quadro' ? 'on' : ''}" onclick="vistaTarefas('quadro')">Quadro</button><button class="${v === 'lista' ? 'on' : ''}" onclick="vistaTarefas('lista')">Lista</button></div>`;
 VIEWS.compras = () => vItens('compras');
 
 async function vItens(modulo) {
@@ -109,7 +116,7 @@ async function vItens(modulo) {
   const hoje = hojeIso();
   const totalCompra = feitos.reduce((s, i) => s + (i.Valor || 0), 0);
   const totalLista = itens.reduce((s, i) => s + (i.Valor || 0), 0);
-  $('#main').innerHTML = `${demoBanner()}<h1>${tar ? 'Tarefas' : 'Compras'}</h1><p class="sub">${tar ? 'Prioridade, data e repetição. Tarefa que se repete pula para a próxima data quando você marca.' : 'Coloque o preço e, depois da compra, transforme os itens marcados num gasto do Financeiro. O preço de cada item fica guardado para comparar nas próximas compras.'}</p>
+  $('#main').innerHTML = `${demoBanner()}${tar ? `<div class="row between wrap"><h1>Tarefas</h1>${trocaVistaTarefas('lista')}</div>` : '<h1>Compras</h1>'}<p class="sub">${tar ? 'Prioridade, data e repetição. Tarefa que se repete pula para a próxima data quando você marca.' : 'Coloque o preço e, depois da compra, transforme os itens marcados num gasto do Financeiro. O preço de cada item fica guardado para comparar nas próximas compras.'}</p>
     <div class="card"><form class="row wrap" id="add-item"><input name="t" class="inp grow" style="min-width:200px" placeholder="${tar ? 'Nova tarefa…' : 'Adicionar item… (vírgula separa vários)'}">
       ${tar ? `<input name="d" type="date" class="inp" style="width:auto"><select name="p" class="inp" style="width:auto"><option value="">prioridade</option><option value="alta">alta</option><option value="media">média</option><option value="baixa">baixa</option></select><select name="r" class="inp" style="width:auto">${REPETIR.map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select>`
         : '<input name="v" class="inp" style="width:110px" inputmode="decimal" placeholder="R$ (opcional)">'}<button class="btn pri">Adicionar</button></form>
@@ -136,18 +143,24 @@ async function vItens(modulo) {
     vItens(modulo).then(() => $('#add-item input').focus());
   });
 }
-async function alternaItem(id, m) { await run('itens.alternar', { ID: id }); vItens(m); }
-async function excluirItem(id, m) { await run('itens.excluir', { ID: id }); vItens(m); }
+async function alternaItem(id, m) { await run('itens.alternar', { ID: id }); if (m === 'tarefas') render(); else vItens(m); }
+async function excluirItem(id, m) { await run('itens.excluir', { ID: id }); if (m === 'tarefas') render(); else vItens(m); }
 async function limparFeitos(m) { await run('itens.limparFeitos', { modulo: m }); vItens(m); }
-function editarItem(id) {
+async function editarItem(id) {
+  if (!window._itens || !window._itens.some(x => x.ID === id)) window._itens = await call('itens.listar', { modulo: 'tarefas' });
   const i = window._itens.find(x => x.ID === id);
+  if (!i) return;
+  let projs = [];
+  try { projs = await call('projetos.listar'); } catch (e) { /* */ }
   form('Editar tarefa', [
     { name: 'Titulo', label: 'Tarefa', value: i.Titulo },
     { name: 'Detalhe', label: 'Detalhe', value: i.Detalhe },
     { name: 'Data', label: 'Data', type: 'date', value: i.Data },
     { name: 'Prioridade', label: 'Prioridade', type: 'select', value: i.Prioridade, options: [['', '—'], ['alta', 'alta'], ['media', 'média'], ['baixa', 'baixa']] },
-    { name: 'Repetir', label: 'Repetir', type: 'select', value: i.Repetir, options: REPETIR }
-  ], async fd => { await run('itens.salvar', Object.assign({ ID: id, Modulo: 'tarefas' }, fd), 'Salva'); render(); });
+    { name: 'Repetir', label: 'Repetir', type: 'select', value: i.Repetir, options: REPETIR },
+    { name: 'ProjetoID', label: 'Projeto', type: 'select', value: i.ProjetoID || '', options: [['', '— sem projeto —']].concat(projs.map(p => [p.id, p.nome])) }
+  ], async fd => { await run('itens.salvar', Object.assign({ ID: id, Modulo: 'tarefas' }, fd), 'Salva'); render(); }, '',
+  { extraBtn: `<button type="button" class="btn danger" style="margin-right:auto" onclick="this.closest('.modal-bg').remove();excluirItem('${id}','tarefas')">${ic('trash')}Excluir</button>` });
 }
 function precoItem(id) {
   const i = window._itens.find(x => x.ID === id);

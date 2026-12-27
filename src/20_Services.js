@@ -463,7 +463,7 @@ const Svc = {
 
   salvarItem(p) {
     if (!p.Titulo) throw new Error('Informe o título.');
-    const reg = { Modulo: p.Modulo, Titulo: String(p.Titulo).trim(), Detalhe: p.Detalhe || '', Data: U.toIso(p.Data), Prioridade: p.Prioridade || '', Valor: U.round2(U.num(p.Valor)), Repetir: p.Repetir || '', Categoria: p.Categoria || '', Hora: p.Hora || '', Pai: p.Pai || '', CasaID: p.CasaID || '' };
+    const reg = { Modulo: p.Modulo, Titulo: String(p.Titulo).trim(), Detalhe: p.Detalhe || '', Data: U.toIso(p.Data), Prioridade: p.Prioridade || '', Valor: U.round2(U.num(p.Valor)), Repetir: p.Repetir || '', Categoria: p.Categoria || '', Hora: p.Hora || '', Pai: p.Pai || '', CasaID: p.CasaID || '', ProjetoID: p.ProjetoID || '', Coluna: p.Coluna || '' };
     if (p.ID) { Object.keys(reg).forEach(k => { if (p[k] === undefined && k !== 'Modulo') delete reg[k]; }); return Db.update('LIFE_Itens', p.ID, reg); }
     return Db.insert('LIFE_Itens', Object.assign({ Feito: false }, reg));
   },

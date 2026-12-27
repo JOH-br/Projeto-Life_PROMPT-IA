@@ -118,6 +118,13 @@ const ACOES = {
   'cmd.desfazer': p => Svc.desfazerComando(p),
 
   'itens.listar': p => Svc.listarItens(p),
+  'quadro': p => Svc.quadro(p),
+  'quadro.mover': p => Svc.quadroMover(p),
+  'quadro.coluna.salvar': p => Svc.salvarColuna(p),
+  'quadro.coluna.excluir': p => Svc.excluirColuna(p),
+  'projetos.listar': () => Svc.projetos(),
+  'projetos.salvar': p => Svc.salvarProjeto(p),
+  'projetos.excluir': p => Svc.excluirProjeto(p),
   'itens.salvar': p => Svc.salvarItem(p),
   'itens.alternar': p => Svc.alternarItem(p),
   'itens.excluir': p => Svc.excluirItem(p),
