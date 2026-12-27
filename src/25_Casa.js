@@ -313,6 +313,28 @@ const Rodizio = {
     return !!(d.restrito && d.horarios.some(([a, b]) => hhmm >= a && hhmm < b));
   },
 
+  /** Regra da sua cidade, do formulário: d1..d6 = finais de placa de segunda a sábado ("1,2"),
+   *  horarios = "07:00-10:00, 17:00-20:00" (vazio = o dia todo). */
+  montarRegra(p) {
+    const finais = {};
+    for (let wd = 1; wd <= 6; wd++) {
+      const v = String(p['d' + wd] || '').split(/[^0-9]+/).filter(x => x !== '').map(Number).filter(n => n >= 0 && n <= 9);
+      if (v.length) finais[wd] = v.filter((n, i) => v.indexOf(n) === i);
+    }
+    if (!Object.keys(finais).length) throw new Error('Informe os finais de placa de pelo menos um dia (ex.: segunda 1,2).');
+    const hh = (h, m) => String(Math.min(23, Number(h))).padStart(2, '0') + ':' + String(Math.min(59, Number(m || 0))).padStart(2, '0');
+    const horarios = [];
+    String(p.horarios || '').replace(/(\d{1,2})(?:[:h](\d{2}))?h?\s*(?:-|–|a|às|as|até|ate)\s*(\d{1,2})(?:[:h](\d{2}))?h?/gi, (m, h1, m1, h2, m2) => { horarios.push([hh(h1, m1), hh(h2, m2)]); return m; });
+    return { cidade: String(p.cidade || '').trim() || 'Minha cidade', finais, horarios: horarios.length ? horarios : [['00:00', '23:59']], area: String(p.area || '').trim() };
+  },
+  /** "seg 1 e 2 · ter 3 e 4 · … · 07:00–10:00 e 17:00–20:00" */
+  descrever(regra) {
+    const r = Object.assign({}, RODIZIO_SP, regra || {});
+    const dias = ['', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+    return Object.keys(r.finais).sort().map(wd => dias[wd] + ' ' + r.finais[wd].join(' e ')).join(' · ') + ' · ' +
+      r.horarios.map(x => x[0] + '–' + x[1]).join(' e ') + (r.area ? ' · ' + r.area : '');
+  },
+
   proximos(carro, hoje, dias, fer) {
     const out = [];
     for (let i = 0; i < (dias || 14); i++) { const d = U.addDays(hoje, i); const r = Rodizio.dia(carro, d, fer); if (r.restrito) out.push({ data: d, texto: r.texto }); }

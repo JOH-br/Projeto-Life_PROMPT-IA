@@ -114,7 +114,7 @@ Projeto pessoal feito com **engenharia de prompt**: o código foi escrito em par
 - **Inventário com previsão**: cada item tem a quantidade em casa, o tamanho (g, ml, L, un.), o preço (com preço por kg/L), a validade e uma foto. “Abri” e “Acabou” medem quanto cada um dura (média das últimas 5 vezes); com isso o app prevê quando vai acabar e **põe na lista de compras antes de faltar**. Comprar pela lista soma no estoque sozinho. Também por texto: “acabou o leite”, “abri o shampoo”.
 - **Guarda-roupa com fotos** (a miniatura é reduzida no navegador) e **look do dia**: “não sei o que vestir” → o Lumi pergunta para onde você vai e monta o look com as suas peças, pela ocasião, pelo clima da sua cidade e pelo que você usou há pouco; “Outro” troca as peças. Mostra as peças paradas há 6 meses.
 - **Livros**: lendo, quero ler, lidos e emprestados; ritmo de leitura, previsão de término e meta do ano.
-- **Carro e rodízio**: pela placa, aviso no dia (e na véspera à noite) no Início, na agenda, no resumo da manhã e no chat. Padrão: rodízio de São Paulo (sem rodízio em feriado); a regra pode ser trocada.
+- **Carro e rodízio**: pela placa, aviso no dia (e na véspera à noite) no Início, na agenda, no resumo da manhã e no chat. Padrão: rodízio de São Paulo; para outra cidade, cadastre a regra dela (finais de placa por dia, horários e área). Sem rodízio em feriado.
 - **Lugares e viagens**: favoritos, “quero conhecer” e “já fui”. Um lugar vira viagem com **distância e custo estimado** (combustível, pedágio, passagem, hospedagem, comida e passeios), **checklist** do que fazer antes (com prazo e aviso de atrasado) e do que levar, alerta de rodízio no dia da saída, **meta** para juntar o dinheiro e roteiro escrito pela IA.
 
 ### ✨ Interface

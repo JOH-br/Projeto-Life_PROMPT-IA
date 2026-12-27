@@ -286,14 +286,17 @@ Object.assign(Svc, {
   },
   carros() {
     const hoje = Db.today(), fer = Svc.feriadosMapa(hoje, U.addDays(hoje, 30));
-    const lista = (Db.cfg('carros', []) || []).map(c => Object.assign({}, c, { hojeRodizio: Rodizio.dia(c, hoje, fer), amanha: Rodizio.dia(c, U.addDays(hoje, 1), fer), proximos: Rodizio.proximos(c, hoje, 14, fer) }));
+    const lista = (Db.cfg('carros', []) || []).map(c => Object.assign({}, c, { regraTexto: (Rodizio.regra(c).cidade || '') + ': ' + Rodizio.descrever(c.regra), hojeRodizio: Rodizio.dia(c, hoje, fer), amanha: Rodizio.dia(c, U.addDays(hoje, 1), fer), proximos: Rodizio.proximos(c, hoje, 14, fer) }));
     return { lista, regraPadrao: RODIZIO_SP, local: Svc.localCasa() };
   },
   salvarCarro(p) {
     const lista = (Db.cfg('carros', []) || []).slice();
     const placa = String(p.placa || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (!placa) throw new Error('Informe a placa.');
-    const c = { id: p.id || 'car' + Date.now().toString(36), apelido: String(p.apelido || '').trim() || 'Carro', placa, rodizio: p.rodizio !== false, consumo: U.num(p.consumo) || '', litro: U.num(p.litro) || '' };
+    // tipo: 'sp' (padrão de São Paulo) | 'propria' (regra da sua cidade) | 'nao' (sem rodízio); p.rodizio (antigo) ainda vale
+    const tipo = p.tipo || (p.rodizio === false ? 'nao' : 'sp');
+    const c = { id: p.id || 'car' + Date.now().toString(36), apelido: String(p.apelido || '').trim() || 'Carro', placa, rodizio: tipo !== 'nao',
+      regra: tipo === 'propria' ? Rodizio.montarRegra(p) : null, consumo: U.num(p.consumo) || '', litro: U.num(p.litro) || '' };
     const i = lista.findIndex(x => x.id === c.id);
     if (i >= 0) lista[i] = Object.assign({}, lista[i], c); else lista.push(c);
     Db.setCfg('carros', lista);
