@@ -37,7 +37,7 @@ const LEITURAS = new Set(['painel', 'config', 'saldo.atual', 'contas.listar', 'r
   'docs.listar', 'notas.listar', 'agenda', 'itens.listar', 'dividas.listar',
   'credito.listar', 'credito.simular', 'credito.amortizacao', 'credito.comparar',
   'extrato.previa', 'cartoes.listar', 'orcamento', 'ponto.espelho', 'salario.he', 'inv.nota.previa', 'inv.ir', 'inv.rebalancear',
-  'mkt.noticias.ia', 'mkt.comparar', 'metas.revisao', 'saude.extras', 'compras.precos', 'assistente.matinal', 'matinal.status', 'telegram.status']);
+  'mkt.noticias.ia', 'mkt.comparar', 'inv.sim', 'metas.revisao', 'saude.extras', 'compras.precos', 'assistente.matinal', 'matinal.status', 'telegram.status']);
 const NAO_GUARDAR = new Set(['mkt.analisar', 'mkt.buscar', 'planos.simular', 'credito.simular', 'credito.amortizacao', 'credito.comparar',
   'extrato.previa', 'ponto.espelho', 'salario.he', 'inv.nota.previa', 'inv.rebalancear', 'mkt.comparar', 'assistente.matinal', 'telegram.status']);  // grandes ou de uso único: só na memória
 const CACHE = {};        // chave → { t: quando veio do servidor (0 = guardado de outra visita), s: JSON, dia }

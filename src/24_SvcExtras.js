@@ -451,3 +451,73 @@ Object.assign(Svc, {
     return { data: hoje, assunto: 'Life · seu dia ' + dataBr, texto, html, blocos };
   }
 });
+
+// ── "E se eu tivesse mantido?" (carteira simulada, guardada no CFG 'carteiraSimulada') ──
+Object.assign(Svc, {
+  itensSim() { return (Db.cfg('carteiraSimulada', []) || []).filter(x => x && x.Ticker); },
+
+  simCarteira() {
+    const itens = Svc.itensSim();
+    const hoje = Db.today();
+    const watch = Db.all('MKT_Watchlist').map(w => w.Ticker).filter(t => !itens.some(i => String(i.Ticker).toUpperCase() === String(t).toUpperCase()));
+    if (!itens.length) return { itens, linhas: [], totais: null, leitura: [], watchFaltando: watch };
+    // um histórico por ticker, do tamanho da compra mais antiga (sem data: 10 anos, para achar desdobramentos)
+    const porTk = {};
+    itens.forEach(i => {
+      const tk = String(i.Ticker).toUpperCase().trim(), d = SimCarteira.data(i.Data);
+      const r = d ? Mercado.rangeDesde(d, hoje) : '10y';
+      const ordem = ['1y', '2y', '5y', '10y', 'max'];
+      porTk[tk] = !porTk[tk] || ordem.indexOf(r) > ordem.indexOf(porTk[tk]) ? r : porTk[tk];
+    });
+    const series = {}, moedas = {};
+    Object.keys(porTk).forEach(tk => {
+      try {
+        const info = Mercado.normalizar(tk);
+        const s = Mercado.historico(info, porTk[tk]);
+        series[tk] = s;
+        if (s.moeda && s.moeda !== 'BRL') moedas[s.moeda] = true;
+      } catch (e) { series[tk] = { erro: tk + ': ' + e.message }; }
+    });
+    // dólar (ativos lá fora): hoje e no dia da compra
+    const fx = {}, fxSerie = {};
+    Object.keys(moedas).forEach(m => {
+      if (m !== 'USD') return;
+      try { const s = Mercado.historico(Mercado.normalizar('USD'), '10y'); fxSerie.USD = s; fx.USD = U.num(s.preco || s.c[s.c.length - 1]); } catch (e) { /* sem conversão */ }
+    });
+    const datas = itens.map(i => SimCarteira.data(i.Data)).concat(itens.map(i => SimCarteira.data(i.DataVenda))).filter(Boolean).sort();
+    let cdiFator = null;
+    if (datas.length) {
+      try {
+        const ctxT = Invest.ctxTaxas(Mercado.taxas(datas[0], hoje));
+        const fer = U.feriadosEntre(datas[0], hoje);
+        const cdi = { Indexador: 'CDI', Taxa: 100 };
+        cdiFator = (de, ate) => Invest.fatorPeriodo(cdi, de, ate, ctxT, fer);
+      } catch (e) { cdiFator = null; }
+    }
+    const r = SimCarteira.calcular(itens, series, { hoje, cdiFator, fx, fxEm: (m, iso) => (fxSerie[m] ? Invest.precoEm(fxSerie[m], iso) : null) });
+    return Object.assign(r, { itens, watchFaltando: watch, hoje });
+  },
+
+  salvarItemSim(p) {
+    const tk = String(p.Ticker || '').toUpperCase().trim();
+    if (!tk) throw new Error('Informe o ticker.');
+    const lista = Svc.itensSim();
+    const item = {
+      id: p.id || 's' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36), Ticker: tk,
+      Qtd: U.num(p.Qtd) || '', PrecoPago: U.num(p.PrecoPago) || '', TotalPago: U.num(p.TotalPago) || '',
+      Data: SimCarteira.data(p.Data) || '', TotalVenda: U.num(p.TotalVenda) || '', DataVenda: SimCarteira.data(p.DataVenda) || ''
+    };
+    if (String(p.Data || '').trim() && !item.Data) throw new Error('Data não entendida: use dd/mm/aaaa, mm/aaaa ou só o ano.');
+    if (!item.Qtd && !item.TotalPago) throw new Error('Informe a quantidade ou o total pago.');
+    if (!item.PrecoPago && !item.Data && !(item.TotalPago && item.Qtd)) throw new Error('Informe o preço pago por ação, o total pago com a quantidade, ou a data da compra.');
+    const i = lista.findIndex(x => x.id === item.id);
+    if (i >= 0) lista[i] = item; else lista.push(item);
+    Db.setCfg('carteiraSimulada', lista);
+    return item;
+  },
+
+  excluirItemSim(p) {
+    Db.setCfg('carteiraSimulada', Svc.itensSim().filter(x => x.id !== p.id));
+    return { ok: true };
+  }
+});

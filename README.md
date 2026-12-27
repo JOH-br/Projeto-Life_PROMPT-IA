@@ -29,7 +29,7 @@ Projeto pessoal feito com **engenharia de prompt**: o código foi escrito em par
   - até quando vai o registro negativo (5 anos, CDC art. 43).
 
   O **plano de quitação** parcela as dívidas baratas e junta a sobra para pagar à vista as caras, da mais cara para a mais barata. **Fechar acordo** cria a conta (à vista) ou o parcelamento.
-- **Crédito** (aba do Financeiro): empréstimos, financiamentos (Price ou SAC) e consórcios em andamento. Cada contrato gera as parcelas nas Contas, mostra saldo devedor, juros que faltam e quanto custa quitar hoje. **Amortização extra** simula reduzir o prazo × reduzir a parcela e compara com deixar o dinheiro no CDI; no consórcio, lance livre ou embutido e “fui contemplado”.
+- **Crédito** (aba do Financeiro): empréstimos, financiamentos (Price ou SAC) e consórcios em andamento. Cada contrato gera as parcelas nas Contas, mostra saldo devedor, juros que faltam e quanto custa quitar hoje. Contrato antigo: informe a **parcela do contrato** (ela fica exata, e a diferença para o valor recebido aparece como IOF/seguro embutido, com o CET) e **quantas parcelas já pagou**. **Amortização extra** simula reduzir o prazo × reduzir a parcela e compara com deixar o dinheiro no CDI; no consórcio, lance livre ou embutido e “fui contemplado”.
 - **Extrato do banco**: importe o OFX ou o CSV (inclusive a fatura do cartão). A prévia sugere o que é cada linha (gasto com categoria, receita, pagamento de uma conta em aberto de mesmo valor, receita prevista confirmada); nada é importado duas vezes, e o que é anterior ao saldo informado não mexe no saldo.
 - **Cartões de crédito**: com fechamento e vencimento, cada compra (à vista ou parcelada) cai na fatura certa, e a fatura vira uma conta a pagar. A compra não sai do saldo no dia nem conta duas vezes no mês. Mostra limite usado e disponível.
 - **Orçamento por categoria**: limite mensal por categoria (com a média dos últimos 3 meses como referência), barra com a marca do “hoje” do mês e aviso no Início a partir de 80% e ao estourar.
@@ -76,6 +76,7 @@ Projeto pessoal feito com **engenharia de prompt**: o código foi escrito em par
 - **Watchlist** com preço-alvo de compra e de venda, e **alertas**: sinal virou crítico ou boa hora, preço-alvo atingido.
 - **Resumo das notícias pela IA** (a favor, riscos, o que acompanhar); sem a chave, a leitura automática do sentimento.
 - **Comparar dois ativos**: base 100, retorno, volatilidade, maior queda, Sharpe contra o CDI, correlação e placar.
+- **E se eu tivesse mantido?**: uma carteira de mentira (ou a sua watchlist) com o que você lembrar de cada ativo: preço pago e quantidade, o total pago, ou só a data (dia, mês ou ano). Mostra quanto valeria hoje, com desdobramentos, proventos, o mesmo dinheiro no CDI e, se vendeu, quanto deixou de ganhar (ou evitou perder).
 
 ### 🏠 Planos & simuladores
 - **Comprar imóvel financiado**:
@@ -106,7 +107,7 @@ Projeto pessoal feito com **engenharia de prompt**: o código foi escrito em par
 - **Tarefas** com prioridade, data, repetição e **subtarefas** (concluir a tarefa conclui as filhas). **Compras** com preço por item e **histórico de preços** (último, mínimo, máximo, variação e gráfico); a compra feita **vira gasto** no Financeiro.
 - **Agenda**: tudo que tem data numa linha do tempo, incluindo contas, salário e vale previstos, 13º, férias, tarefas, consultas, documentos, metas e o seu Google Agenda. **Cria eventos** no Google Agenda (com lembrete), também a partir de tarefas e consultas.
 - **Documentos e validades** (CNH, seguro, garantia, IPVA…) com aviso antecipado e **anexo** (foto ou PDF) numa pasta `Life · anexos` do seu Drive. **Notas** em **Markdown com prévia**, busca, tags e fixar.
-- **Assistente (Lumi)**: lança por texto ou responde perguntas com os seus dados (Gemini). Sem a chave, responde com as dicas automáticas. **Resumo da manhã** por e-mail e/ou Telegram (saldo, contas, agenda, remédios, tarefas, alertas). **Bot no Telegram**: mesmos lançamentos por mensagem, `/resumo`, `/saldo`, `/contas`, `/tarefas`; só o seu chat é atendido.
+- **Assistente (Lumi)**: lança por texto ou responde perguntas com os seus dados (Gemini; se o Google aposentar o modelo, o app passa sozinho para o seguinte). Sem a chave, responde com as dicas automáticas. **Resumo da manhã** por e-mail e/ou Telegram (saldo, contas, agenda, remédios, tarefas, alertas). **Bot no Telegram**: mesmos lançamentos por mensagem, `/resumo`, `/saldo`, `/contas`, `/tarefas`; só o seu chat é atendido.
 
 ### ✨ Interface
 - Design próprio em CSS (tokens, claro/escuro, mobile com barra inferior), ícones SVG desenhados para o app, esqueletos de carregamento, barra de progresso, botões com carregando, gráficos animados e transição entre telas.
@@ -222,7 +223,7 @@ As colunas estão em [`src/01_Schema.js`](src/01_Schema.js) e são lidas pelo no
 ### Desenvolver no PC
 ```bash
 cd Projeto-Life_PROMPT-IA
-npm test              # 100 testes: salário, impostos, benefícios, quant, carteira, crédito, extrato, cartão, IR, comandos…
+npm test              # 105 testes: salário, impostos, benefícios, quant, carteira, crédito, extrato, cartão, IR, comandos…
 npm run importar      # converte uma planilha de folha (.xlsx) num backup do Life em dados/
 npm run importar:contas  # converte uma planilha de contas (.xlsx) num backup em dados/ (modo mesclar)
 npm run preview       # gera dist/preview.html: abra no navegador

@@ -578,4 +578,67 @@ async function salvarMatinal(f) {
 }
 async function configTelegram(p) { await run('telegram.config', p, p.desligar ? 'Bot desligado' : 'Telegram atualizado'); pintaAssistenteExtras(); }
 async function testarTelegram() { await run('telegram.testar', {}, 'Mensagem enviada'); }
+
+/* ═══════════════ MERCADO: E SE EU TIVESSE MANTIDO? ═══════════════ */
+let SIMC = null;
+async function vSimCarteira() {
+  const el = $('#mkt');
+  el.innerHTML = '<div class="card"><div class="loading">Buscando as cotações de hoje, o histórico, os proventos e o CDI…</div></div>';
+  try { SIMC = await call('inv.sim', {}); } catch (e) { el.innerHTML = `<div class="card"><div class="empty">${esc(e.message)}</div></div>`; return; }
+  const r = SIMC, t = r.totais;
+  const botoes = `<div class="row wrap"><button class="btn sm" onclick="simDaWatchlist()" ${r.watchFaltando.length ? '' : 'hidden'}>${ic('list')}Usar a watchlist (${r.watchFaltando.length})</button><button class="btn pri sm" onclick="novoItemSim()">+ Ativo</button></div>`;
+  const intro = `<p class="muted small" style="margin:4px 0 0">Coloque o que você tinha (ou ainda pensa em ter) e veja quanto valeria hoje. Vale o que você lembrar: <b>preço pago por ação</b> com a quantidade, o <b>total pago</b>, ou a <b>data</b> (dia, mês ou só o ano). Com a data entram proventos, desdobramentos e a comparação com o CDI.</p>`;
+  if (!r.itens.length) {
+    el.innerHTML = `<div class="card"><div class="empty">${ic('history', 'lg')}<b>E se eu tivesse mantido?</b><span>Uma carteira de mentira, separada da sua carteira real.</span>${intro}${botoes}</div></div>`;
+    return;
+  }
+  const kpi = (lbl, val, note, c) => `<div class="card kpi"><span class="lbl">${lbl}</span><div class="val ${c || ''}">${val}</div><div class="note">${note || ''}</div></div>`;
+  const moeda = (l, v) => l.moeda === 'BRL' ? brl(v) : numBr(v, 2) + ' ' + esc(l.moeda);
+  el.innerHTML = `<div class="card"><div class="row between wrap"><h2 style="margin:0">E se eu tivesse mantido?</h2>${botoes}</div>${intro}</div>
+    ${t ? `<div class="grid g4">
+      ${kpi('Custou', brl(t.investido), r.linhas.filter(l => !l.erro).length + ' ativo(s)')}
+      ${kpi('Valeria hoje', brl(t.totalHoje), t.proventos ? 'com ' + brl(t.proventos) + ' de proventos' : 'cotação de hoje')}
+      ${kpi('Resultado', (t.resultado >= 0 ? '+' : '') + brl(t.resultado), pct(t.resultadoPct) + ' sobre o que custou', cls(t.resultado))}
+      ${kpi('Se fosse CDI', t.comCdi ? brl(t.seCdi) : '—', t.comCdi ? 'mantendo: ' + brl(t.cdiHojeCarteira) + ' (' + t.comCdi + ' com data)' : 'precisa da data da compra', t.comCdi ? cls(t.cdiHojeCarteira - t.seCdi) : '')}
+    </div>` : ''}
+    ${r.leitura.length ? `<div class="card small">${r.leitura.map(x => `<p style="margin:4px 0">${esc(x)}</p>`).join('')}</div>` : ''}
+    <div class="card" style="overflow-x:auto"><table class="small"><thead><tr><th>Ativo</th><th>Compra</th><th class="r">Qtd. hoje</th><th class="r">Custou</th><th class="r">Preço hoje</th><th class="r">Valeria hoje</th><th class="r">Resultado</th><th></th></tr></thead><tbody>
+    ${r.linhas.map(l => l.erro ? `<tr><td><b>${esc(l.Ticker)}</b></td><td colspan="6" class="neg">${esc(l.erro)}</td><td class="r"><button class="btn sm ghost" onclick="novoItemSim('${l.id}')" aria-label="editar">${ic('edit')}</button><button class="btn sm ghost danger" onclick="excluirItemSim('${l.id}')" aria-label="excluir">${ic('trash')}</button></td></tr>` : `<tr>
+      <td><b>${esc(l.Ticker)}</b><div class="tiny muted">${esc(l.nome || '')}</div></td>
+      <td class="small">${l.Data ? dBrY(l.Data) : '<span class="muted">sem data</span>'}<div class="tiny muted">${moeda(l, l.precoCompra)}/un. · ${esc(l.origemPreco)}</div></td>
+      <td class="r num">${numBr(l.qtdHoje, l.qtdHoje % 1 ? 4 : 0)}${l.fatorSplits !== 1 ? `<div class="tiny muted">comprou ${numBr(l.qtd, l.qtd % 1 ? 4 : 0)} (desdobr. ×${numBr(l.fatorSplits, 2)})</div>` : ''}</td>
+      <td class="r num">${moeda(l, l.investido)}</td>
+      <td class="r num">${moeda(l, l.precoHoje)}</td>
+      <td class="r num"><b>${moeda(l, l.valorHoje)}</b>${l.proventos ? `<div class="tiny muted">+ ${moeda(l, l.proventos)} proventos</div>` : ''}${l.moeda !== 'BRL' && l.totalHojeBrl !== null ? `<div class="tiny muted">≈ ${brl(l.totalHojeBrl)}</div>` : ''}</td>
+      <td class="r num ${cls(l.resultado)}">${pct(l.resultadoPct)}${l.anualPct !== null ? `<div class="tiny muted">${pct(l.anualPct)} a.a.</div>` : ''}${l.seCdi !== undefined ? `<div class="tiny muted">CDI: ${brl(l.seCdi)}</div>` : ''}</td>
+      <td class="r" style="white-space:nowrap"><button class="btn sm ghost" onclick="novoItemSim('${l.id}')" aria-label="editar">${ic('edit')}</button><button class="btn sm ghost danger" onclick="excluirItemSim('${l.id}')" aria-label="excluir">${ic('trash')}</button></td></tr>
+      ${l.venda || l.avisoSplits ? `<tr><td></td><td colspan="7" class="tiny">${l.venda ? `Vendeu por <b>${brl(l.venda.recebido)}</b>${l.venda.diferenca !== null ? ` · mantendo teria <b class="${cls(l.venda.diferenca)}">${l.venda.diferenca >= 0 ? '+' : ''}${brl(l.venda.diferenca)}</b>` : ''}${l.venda.vendaNoCdi ? ` · o dinheiro da venda no CDI seria ${brl(l.venda.vendaNoCdi)}` : ''}` : ''}${l.avisoSplits ? `<span class="chip alerta">desdobramentos: ${esc(l.avisoSplits.join(', '))}</span> informe ao menos o ano da compra para a quantidade de hoje sair certa.` : ''}</td></tr>` : ''}`).join('')}
+    </tbody></table>
+    <p class="muted tiny" style="margin-top:8px">Preços do Yahoo Finance (ajustados por desdobramento) e CDI do Banco Central. Proventos são os pagos depois da data da compra, sem IR. Ativos lá fora: valores na moeda do ativo, convertidos pelo dólar do dia da compra e de hoje. Simulação: não mexe na sua carteira real.</p></div>`;
+}
+function novoItemSim(id) {
+  const it = (id && SIMC && SIMC.itens.find(x => x.id === id)) || {};
+  const dBrIn = iso => iso ? iso.split('-').reverse().join('/') : '';
+  form(id ? 'Editar ' + it.Ticker : 'Ativo na simulação', [
+    { name: 'Ticker', label: 'Ticker', value: it.Ticker || '', ph: 'ex.: PETR4, ITSA4, HGLG11, BTC, AAPL' },
+    { name: 'Qtd', label: 'Quantidade', type: 'dec', value: it.Qtd ? String(it.Qtd).replace('.', ',') : '', help: 'Quantas tinha na compra.' },
+    { name: 'PrecoPago', label: 'Preço pago por ação (se lembra)', type: 'money', value: it.PrecoPago ? brlInput(it.PrecoPago) : '' },
+    { name: 'TotalPago', label: 'ou o total pago (R$)', type: 'money', value: it.TotalPago ? brlInput(it.TotalPago) : '', help: 'Com o total e a quantidade, o app acha o preço; com o total e a data, acha a quantidade.' },
+    { name: 'Data', label: 'Quando comprou (opcional)', value: dBrIn(it.Data), ph: 'dd/mm/aaaa, mm/aaaa ou só o ano', help: 'Sem preço, usa o fechamento do dia. Com a data entram proventos, desdobramentos e o CDI.' },
+    { name: 'TotalVenda', label: 'Vendi por (total, opcional)', type: 'money', value: it.TotalVenda ? brlInput(it.TotalVenda) : '' },
+    { name: 'DataVenda', label: 'Quando vendeu (opcional)', value: dBrIn(it.DataVenda), ph: 'dd/mm/aaaa, mm/aaaa ou ano', help: 'Compara com o dinheiro da venda aplicado no CDI desde então.' }
+  ], async fd => { await run('inv.sim.salvar', Object.assign({ id: it.id }, fd), 'Salvo na simulação'); vSimCarteira(); });
+}
+async function excluirItemSim(id) {
+  if (!confirm('Tirar da simulação?')) return;
+  await run('inv.sim.excluir', { id }, 'Removido');
+  vSimCarteira();
+}
+function simDaWatchlist() {
+  const lista = (SIMC && SIMC.watchFaltando) || [];
+  if (!lista.length) return;
+  toast('Escolha um ativo da watchlist e preencha o que lembra (preço pago, total ou data).');
+  const bg = modal('Da sua watchlist', `<p class="muted small">Toque num ativo para dizer quanto tinha e quanto pagou.</p><div class="row wrap">${lista.map(t => `<button class="btn sm" data-tk="${esc(t)}">${esc(t)}</button>`).join('')}</div>`);
+  bg.addEventListener('click', e => { const b = e.target.closest('[data-tk]'); if (!b) return; bg.remove(); novoItemSim(); setTimeout(() => { const i = document.querySelector('.modal [name="Ticker"]'); if (i) i.value = b.dataset.tk; const q = document.querySelector('.modal [name="Qtd"]'); if (q) q.focus(); }, 30); });
+}
 </script>

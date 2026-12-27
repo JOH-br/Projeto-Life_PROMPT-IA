@@ -26,6 +26,21 @@ const Credito = {
       .sort((a1, b1) => (a1.comp < b1.comp ? -1 : a1.comp > b1.comp ? 1 : 0));
   },
 
+  /**
+   * Saldo no início do contrato. Price com a parcela do contrato informada: o valor presente das
+   * parcelas pela taxa (inclui IOF/seguro financiados, por isso pode passar do valor recebido).
+   */
+  saldoInicial(c) {
+    const tipo = TIPOS_CONTRATO[c.Tipo] ? c.Tipo : 'emprestimo';
+    if (tipo === 'consorcio') return U.num(c.Valor) * (1 + U.num(c.TaxaAdm) / 100 + U.num(c.FundoReserva) / 100);
+    const pmt = U.num(c.Parcela) - U.num(c.Encargos);
+    if (String(c.Sistema).toUpperCase() !== 'SAC' && pmt > 0) {
+      const i = U.num(c.TaxaMes) / 100, n = Math.max(1, Math.round(U.num(c.Prazo)));
+      return i ? pmt * (1 - Math.pow(1 + i, -n)) / i : pmt * n;
+    }
+    return U.num(c.Valor);
+  },
+
   /** Número de parcelas Price que quitam `saldo` com parcela `pmt` (arredonda para cima). */
   nper(saldo, i, pmt) {
     if (saldo <= 0.005) return 0;
@@ -57,9 +72,9 @@ const Credito = {
   cronogramaEmprestimo(c, n, inicio, enc, porComp) {
     const i = U.num(c.TaxaMes) / 100;
     const sac = String(c.Sistema).toUpperCase() === 'SAC';
-    let saldo = U.num(c.Valor);
+    let saldo = Credito.saldoInicial(c);
     let restantes = n;
-    let pmt = Planos.pmt(saldo, i, n);
+    let pmt = !sac && U.num(c.Parcela) - enc > 0 ? U.num(c.Parcela) - enc : Planos.pmt(saldo, i, n);
     let amortSac = saldo / n;
     const linhas = [];
     for (let k = 1; k <= n * 3 && saldo > 0.005; k++) {
@@ -132,7 +147,8 @@ const Credito = {
     const atual = futuras[0] || null;
     const soma = (ls, f) => U.round2(ls.reduce((s, l) => s + U.num(f(l)), 0));
     const tipo = TIPOS_CONTRATO[c.Tipo] ? c.Tipo : 'emprestimo';
-    const saldoAntes = pagasLs.length ? pagasLs[pagasLs.length - 1].saldo : (tipo === 'consorcio' ? U.round2(U.num(c.Valor) * (1 + U.num(c.TaxaAdm) / 100 + U.num(c.FundoReserva) / 100)) : U.round2(U.num(c.Valor)));
+    const inicial = Credito.saldoInicial(c);
+    const saldoAntes = pagasLs.length ? pagasLs[pagasLs.length - 1].saldo : U.round2(inicial);
     // amortização feita neste mês já baixou o saldo
     const saldoHoje = U.round2(Math.max(0, saldoAntes - (atual && atual.comp === hojeComp ? U.num(atual.extra) + U.num(atual.embutido) : 0)));
     const i = U.num(c.TaxaMes) / 100;
@@ -150,6 +166,16 @@ const Credito = {
       quitarHoje: tipo === 'consorcio' ? null : saldoHoje,
       economiaQuitando: tipo === 'consorcio' ? null : U.round2(soma(futuras, l => l.parcela - l.encargos + (l.comp === hojeComp ? 0 : l.extra)) - saldoHoje)
     };
+    if (tipo !== 'consorcio') {
+      out.valorFinanciado = U.round2(inicial);
+      // parcela do contrato acima do que o valor recebido explica: IOF/seguro financiados → CET
+      const extra = U.round2(inicial - U.num(c.Valor));
+      if (U.num(c.Parcela) > 0 && U.num(c.Valor) > 0 && extra > 1) {
+        out.financiadoExtra = extra;
+        out.cetMesPct = Credito.taxaDaParcela(U.num(c.Valor), Math.max(1, Math.round(U.num(c.Prazo))), U.num(c.Parcela));
+        if (out.cetMesPct !== null) out.cetAnualPct = (Math.pow(1 + out.cetMesPct / 100, 12) - 1) * 100;
+      }
+    }
     if (tipo === 'consorcio') {
       const cont = linhas.find(l => l.credito > 0);
       out.contemplado = !!cont;

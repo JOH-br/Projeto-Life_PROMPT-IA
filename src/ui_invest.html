@@ -6,7 +6,7 @@ const TIPOS_MOV = { compra: 'Compra', venda: 'Venda', provento: 'Provento / divi
 
 VIEWS.investimentos = async function () {
   $('#main').innerHTML = `${demoBanner()}<div class="row between wrap" style="margin-bottom:14px"><div><h1>Investimentos</h1><div class="muted small">Cotações do Yahoo Finance e CoinGecko; CDI, Selic e IPCA do Banco Central.</div></div>
-    <div class="row wrap"><button class="btn" onclick="go('mercado')">${ic('search')}Pesquisar ativo</button><button class="btn" onclick="importarNota()">${ic('receipt')}Nota de corretagem</button><button class="btn pri" onclick="novoMovimento()">+ Lançar investimento</button></div></div>
+    <div class="row wrap"><button class="btn" onclick="go('mercado')">${ic('search')}Pesquisar ativo</button><button class="btn" onclick="S.mktTab='sim';go('mercado')">${ic('history')}E se eu tivesse mantido?</button><button class="btn" onclick="importarNota()">${ic('receipt')}Nota de corretagem</button><button class="btn pri" onclick="novoMovimento()">+ Lançar investimento</button></div></div>
     <div id="inv"><div class="loading">Buscando cotações…</div></div>`;
   CART = await call('inv.carteira', {});
   const c = CART, r = c.resumo, h = c.historico;
@@ -216,11 +216,12 @@ VIEWS.mercado = async function () {
   $('#main').innerHTML = `${demoBanner()}<div class="row between wrap" style="margin-bottom:10px"><div><h1>Mercado & análise</h1><div class="muted small">Pesquise qualquer ação (B3 ou EUA), FII, ETF, índice ou cripto.</div></div></div>
     <form class="cmdbar" onsubmit="buscarAtivo(event)"><input name="q" placeholder="Ticker ou nome: PETR4, Itaú, BTC, AAPL, IVVB11, Ibovespa…" value="${esc(tab === 'analise' && S.ticker ? S.ticker : '')}" autocomplete="off"><button class="btn pri">Analisar</button></form>
     <div id="busca"></div>
-    ${tabs([['panorama', 'Panorama & watchlist'], ['analise', S.ticker ? 'Análise · ' + S.ticker : 'Análise'], ['comparar', 'Comparar dois', 'swap'], ['alertas', 'Alertas'], ['ajustes', 'Acontecimentos & pesos']], tab, 'mktTab')}
+    ${tabs([['panorama', 'Panorama & watchlist'], ['analise', S.ticker ? 'Análise · ' + S.ticker : 'Análise'], ['comparar', 'Comparar dois', 'swap'], ['sim', 'E se eu tivesse mantido?', 'history'], ['alertas', 'Alertas'], ['ajustes', 'Acontecimentos & pesos']], tab, 'mktTab')}
     <div id="mkt"><div class="loading">Carregando…</div></div>`;
   if (tab === 'analise') return vAnalise();
   if (tab === 'alertas') return vAlertas();
   if (tab === 'comparar') return vComparar();
+  if (tab === 'sim') return vSimCarteira();
   if (tab === 'ajustes') return vAjustes();
   return vPanorama();
 };

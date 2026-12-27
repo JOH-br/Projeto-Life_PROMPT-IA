@@ -4,29 +4,51 @@
  * Responde perguntas em linguagem natural e dá feedback de ideias usando um resumo dos seus dados.
  * Configuração (Projeto → Configurações → Propriedades do script):
  *   GEMINI_API_KEY   chave do Google AI Studio (obrigatória para ligar a IA)
- *   GEMINI_MODEL     opcional, padrão gemini-2.5-flash
+ *   GEMINI_MODEL     opcional. Sem ele, tenta os modelos de AI_MODELOS em ordem; se o Google aposentar um modelo,
+ *                    segue para o próximo (e para o que a própria mensagem de erro sugerir) e guarda o que
+ *                    funcionou em GEMINI_MODEL_OK.
  * Sem chave, responde com as dicas automáticas (12_Insights.js) e a avaliação por critérios (16_Planos.js).
  */
+const AI_MODELOS = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-flash-latest', 'gemini-flash-lite-latest'];
+
 const Ai = {
   chave() { return PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY'); },
 
   chamar(sistema, texto, maxTokens) {
     const props = PropertiesService.getScriptProperties();
     const key = Ai.chave();
-    const model = props.getProperty('GEMINI_MODEL') || 'gemini-2.5-flash';
+    const okAntes = props.getProperty('GEMINI_MODEL_OK');
+    const fila = [okAntes, props.getProperty('GEMINI_MODEL')].concat(AI_MODELOS).filter((m, i, a) => m && a.indexOf(m) === i);
+    const ruins = {};
     const body = {
       systemInstruction: { parts: [{ text: sistema }] },
       contents: [{ role: 'user', parts: [{ text: texto }] }],
       generationConfig: { temperature: 0.4, maxOutputTokens: maxTokens || 1400 }
     };
-    const res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
-      method: 'post', contentType: 'application/json', muteHttpExceptions: true,
-      headers: { 'x-goog-api-key': key },
-      payload: JSON.stringify(body)
-    });
-    const json = JSON.parse(res.getContentText() || '{}');
-    if (res.getResponseCode() !== 200) throw new Error('IA indisponível: ' + ((json.error && json.error.message) || res.getResponseCode()));
-    return (((json.candidates || [])[0] || {}).content || { parts: [] }).parts.map(p => p.text || '').join('');
+    let erro = '';
+    for (let k = 0; k < fila.length && k < 8; k++) {
+      const model = fila[k];
+      if (ruins[model]) continue;
+      const res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
+        method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+        headers: { 'x-goog-api-key': key },
+        payload: JSON.stringify(body)
+      });
+      let json = {};
+      try { json = JSON.parse(res.getContentText() || '{}'); } catch (e) { json = {}; }
+      if (res.getResponseCode() === 200) {
+        if (model !== okAntes) props.setProperty('GEMINI_MODEL_OK', model);
+        return (((json.candidates || [])[0] || {}).content || { parts: [] }).parts.map(p => p.text || '').join('');
+      }
+      erro = (json.error && json.error.message) || String(res.getResponseCode());
+      // modelo aposentado/inexistente: tenta o próximo (e o que a mensagem sugerir); outro erro (chave, cota) para aqui
+      if (!(res.getResponseCode() === 404 || /no longer available|not found|not supported|deprecated|retired|unknown model/i.test(erro))) break;
+      ruins[model] = true;
+      if (model === okAntes) props.deleteProperty('GEMINI_MODEL_OK');
+      (erro.match(/models\/[\w.-]+(?= is no longer| is not| was)/g) || []).forEach(m => { ruins[m.slice(7)] = true; });
+      (erro.match(/models\/[\w.-]+/g) || []).map(m => m.slice(7).replace(/[.]$/, '')).filter(m => !ruins[m] && fila.indexOf(m) < 0).forEach(m => fila.splice(k + 1, 0, m));
+    }
+    throw new Error('IA indisponível: ' + erro);
   },
 
   perguntar(pergunta) {
@@ -43,7 +65,7 @@ const Ai = {
     const texto = Ai.chamar(
       'Você é o assistente pessoal do app Life. Responda em português do Brasil, direto e prático, usando só os dados fornecidos. ' +
       'Valores em R$. Se faltar dado, diga qual. Não invente cotações. Investimentos: nunca prometa retorno; fale de risco. Hoje é ' + painel.hoje + '.',
-      'DADOS:\n' + JSON.stringify(Ai.contexto(painel)) + '\n\nPERGUNTA: ' + q);
+      'DADOS:\n' + JSON.stringify(Ai.contexto(painel, q)) + '\n\nPERGUNTA: ' + q);
     Db.insert('AI_Log', { DataHora: Db.now(), Pergunta: q, Resposta: texto.slice(0, 45000) });
     return { modo: 'ia', resposta: texto };
   },
@@ -61,13 +83,21 @@ const Ai = {
       '5) Os 3 próximos passos mais baratos para testar; 6) Veredito (seguir / ajustar / não seguir). Seja específico para a realidade financeira informada. Máximo 350 palavras.',
       'IDEIA: ' + JSON.stringify({ titulo: ideia.Titulo, descricao: ideia.Descricao, categoria: ideia.Categoria, custo: ideia.Custo, retornoMensal: ideia.RetornoMensal, horasSemana: ideia.HorasSemana }) +
       '\nAVALIAÇÃO POR CRITÉRIOS DO APP: ' + JSON.stringify({ score: ideia.avaliacao.score, criterios: ideia.avaliacao.criterios, alertas: ideia.avaliacao.alertas }) +
-      '\nREALIDADE FINANCEIRA: ' + JSON.stringify({ rendaLiquidaMensal: cap.rendaLiquida, despesasMensais: cap.despesasFixas, sobraMensal: cap.sobraMensal, saldo: cap.saldo, carteira: cap.carteira, fgts: cap.fgts, cdiAnualPct: cap.cdiAnual, rotina: 'trabalha no turno da noite, CLT' }), 1600);
+      '\nREALIDADE FINANCEIRA: ' + JSON.stringify({ rendaLiquidaMensal: cap.rendaLiquida, despesasMensais: cap.despesasFixas, sobraMensal: cap.sobraMensal, saldo: cap.saldo, carteira: cap.carteira, fgts: cap.fgts, cdiAnualPct: cap.cdiAnual, rotina: Ai.rotina() }), 1600);
     Svc.salvarIdeia(Object.assign({}, ideia, { FeedbackIA: texto.slice(0, 45000) }));
     return { feedback: texto };
   },
 
-  /** Resumo enxuto (sem IDs) para mandar à IA. */
-  contexto(p) {
+  /** Turno de trabalho visto no ponto dos últimos meses (para o mentor considerar o tempo livre). */
+  rotina() {
+    const n = Svc.noturnoPorDia();
+    const dias = Object.keys(n).length, noite = Object.keys(n).filter(d => n[d] > 120).length;
+    if (!dias) return 'sem ponto registrado';
+    return (noite / dias > 0.5 ? 'trabalha no turno da noite' : 'trabalha de dia') + ' (pelo ponto), CLT';
+  },
+
+  /** Resumo enxuto (sem IDs) para mandar à IA. A carteira simulada só entra quando a pergunta é sobre ela (busca cotações). */
+  contexto(p, pergunta) {
     let cap = null;
     try { cap = Svc.capacidade(); } catch (e) { cap = null; }
     return {
@@ -84,7 +114,21 @@ const Ai = {
       carteira: p.carteira,
       alertasMercado: p.alertasMercado.map(a => a.Titulo),
       metas: p.metas.map(m => ({ meta: m.titulo, pct: m.pct, alvo: m.alvo, atual: m.atual, prazo: m.prazo })),
-      dicasAutomaticas: p.insights.map(i => i.titulo + ': ' + i.texto)
+      dicasAutomaticas: p.insights.map(i => i.titulo + ': ' + i.texto),
+      watchlist: Db.all('MKT_Watchlist').map(w => ({ ticker: w.Ticker, preco: w.UltimoPreco, sinal: w.UltimoSinal, score: w.UltimoScore })),
+      carteiraSimulada: Ai.simulada(pergunta)
     };
+  },
+
+  simulada(pergunta) {
+    if (!/(mantid|manter|mantivesse|vend|tivesse|teria|simul|watch|carteira antiga)/i.test(String(pergunta || ''))) return undefined;
+    try {
+      const s = Svc.simCarteira();
+      if (!s.itens.length) return { vazia: true, comoUsar: 'Mercado → aba "E se eu tivesse mantido?": cadastre cada ativo com a quantidade e o preço pago (ou o total, ou a data). Sem isso não dá para calcular quanto valeria.' };
+      return {
+        totais: s.totais, leitura: s.leitura,
+        ativos: s.linhas.map(l => l.erro ? { ticker: l.Ticker, erro: l.erro } : { ticker: l.Ticker, comprou: l.Data || 'data não informada', qtdHoje: l.qtdHoje, precoCompra: l.precoCompra, precoHoje: l.precoHoje, custou: l.investido, valeriaHoje: l.valorHoje, proventos: l.proventos, resultadoPct: Math.round(l.resultadoPct * 10) / 10, seFosseCdi: l.seCdi, moeda: l.moeda, venda: l.venda })
+      };
+    } catch (e) { return { erro: e.message }; }
   }
 };

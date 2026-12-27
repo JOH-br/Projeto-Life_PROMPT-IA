@@ -26,7 +26,7 @@ function load(opts) {
   `, ctx);
   (ctx.__opts.extra || []).forEach(f => vm.runInContext(fs.readFileSync(f, 'utf8'), ctx, { filename: path.basename(f) }));
   ctx.__run = code => vm.runInContext(code, ctx);
-  return vm.runInContext('({ run: __run, U, SCHEMA_COLS, Payroll, PAYROLL_DEFAULTS, Beneficios, Finance, Insights, Quant, Invest, Planos, Vida, Mercado, Credito, Extrato, Cartao, Orcamento, Espelho, NotaCorretagem, IrMensal, Rebalancear, Comparar, SonoTurno, Precos, Remedios, Bot, Svc, Api, Db, Http, Kv })', ctx);
+  return vm.runInContext('({ run: __run, U, SCHEMA_COLS, Payroll, PAYROLL_DEFAULTS, Beneficios, Finance, Insights, Quant, Invest, Planos, Vida, Mercado, Credito, Extrato, Cartao, Orcamento, Espelho, NotaCorretagem, IrMensal, Rebalancear, Comparar, SonoTurno, Precos, Remedios, Bot, SimCarteira, Svc, Api, Db, Http, Kv })', ctx);
 }
 
 module.exports = { load, CORE, SRC };

@@ -53,7 +53,7 @@ const Mercado = {
   },
 
   // ── URLs (canônicas: o preview grava as respostas por URL) ─
-  urlYahoo(sym, range) { return 'https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(sym) + '?range=' + (range || '2y') + '&interval=1d&events=div'; },
+  urlYahoo(sym, range) { return 'https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(sym) + '?range=' + (range || '2y') + '&interval=1d&events=div%7Csplit'; },
   urlYahooBusca(q) { return 'https://query2.finance.yahoo.com/v1/finance/search?q=' + encodeURIComponent(q) + '&quotesCount=8&newsCount=6&lang=pt-BR&region=BR'; },
   urlCoinGecko(id, dias) { return 'https://api.coingecko.com/api/v3/coins/' + id + '/market_chart?vs_currency=brl&days=' + (dias || 365) + '&interval=daily'; },
   urlCoinGeckoBusca(q) { return 'https://api.coingecko.com/api/v3/search?query=' + encodeURIComponent(q); },
@@ -93,6 +93,9 @@ const Mercado = {
     });
     const dv = (r.events && r.events.dividends) || {};
     out.div = Object.keys(dv).map(k => ({ data: iso(dv[k].date), valor: dv[k].amount })).sort((a, b) => (a.data < b.data ? -1 : 1));
+    const sp = (r.events && r.events.splits) || {};
+    out.splits = Object.keys(sp).map(k => ({ data: iso(sp[k].date), fator: (Number(sp[k].numerator) || 1) / (Number(sp[k].denominator) || 1), texto: sp[k].splitRatio || (sp[k].numerator + ':' + sp[k].denominator) }))
+      .filter(x => x.fator > 0 && x.fator !== 1).sort((a, b) => (a.data < b.data ? -1 : 1));
     out.preco = meta.regularMarketPrice || out.c[out.c.length - 1];
     if (out.datas.length && meta.regularMarketTime) {
       const dm = iso(meta.regularMarketTime);

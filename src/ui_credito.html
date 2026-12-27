@@ -40,6 +40,7 @@ function cardContrato(c) {
       <div><span class="lbl">${cons ? 'Falta pagar' : 'Saldo devedor'}</span><b class="num">${brl(cons ? r.aPagar : r.saldoDevedor)}</b></div>
       <div><span class="lbl">${cons ? (r.contemplado ? 'Carta recebida' : 'Carta hoje') : 'Juros que faltam'}</span><b class="num">${brl(cons ? (r.contemplado ? r.creditoRecebido : r.cartaAtual) : r.jurosRestantes)}</b></div>
     </div>
+    ${!cons && r.financiadoExtra ? `<div class="muted small">Financiado ${brl(r.valorFinanciado)}: você recebeu ${brl(c.Valor)} e ${brl(r.financiadoExtra)} são IOF/seguro embutidos.${r.cetMesPct !== null && r.cetMesPct !== undefined ? ` Custo efetivo (CET) ${numBr(r.cetMesPct, 2)}% a.m. (${numBr(r.cetAnualPct, 1)}% a.a.)` : ''}</div>` : ''}
     ${!cons && r.quitarHoje ? `<div class="muted small">Quitar hoje: ~${brl(r.quitarHoje)} (economiza ${brl(r.economiaQuitando)} das parcelas que faltam)</div>` : ''}
     ${c.dica ? `<div class="tip" style="margin-top:8px"><span class="chip dica">Dica</span><div><p>${esc(c.dica)}</p></div></div>` : ''}
     ${cons && c.cenarios ? `<details style="margin-top:8px"><summary class="small">Quanto custa, conforme o mês em que a carta sair</summary>
@@ -64,12 +65,13 @@ function novoContrato(id) {
     { name: 'Credor', label: 'Banco / administradora', value: c.Credor || '' },
     { name: 'Valor', label: tipo === 'consorcio' ? 'Carta de crédito' : 'Valor emprestado / financiado', type: 'money', value: c.Valor ? brlInput(c.Valor) : '' },
     { name: 'Prazo', label: 'Prazo total (meses)', type: 'number', value: c.Prazo || '' },
-    { name: 'Inicio', label: 'Mês da 1ª parcela', type: 'month', value: c.Inicio || (S.comp || hojeIso().slice(0, 7)) },
+    { name: 'Inicio', label: 'Mês da 1ª parcela', type: 'month', value: c.Inicio || (S.comp || hojeIso().slice(0, 7)), help: 'Contratou antes de hoje? Coloque o mês da 1ª parcela, ou informe abaixo quantas já pagou.' },
+    { name: 'ParcelasPagas', label: 'Parcelas já pagas (antes deste mês, opcional)', type: 'number', value: '', help: 'Se preencher, o app acha o mês da 1ª parcela sozinho.' },
     { name: 'Dia', label: 'Dia do vencimento', type: 'number', value: c.Dia || 10 },
     { name: 'Sistema', label: 'Sistema de amortização', type: 'select', value: c.Sistema || 'PRICE', options: [['PRICE', 'Price (parcela fixa)'], ['SAC', 'SAC (parcela cai todo mês)']] },
     { name: 'TaxaMes', label: 'Juros', type: 'dec', value: c.TaxaMes ? String(c.TaxaMes).replace('.', ',') : '', ph: 'ex.: 1,8', help: 'Não sabe a taxa? Deixe em branco e informe a parcela abaixo.' },
     { name: 'TaxaUnidade', label: 'Juros em', type: 'select', value: 'am', options: [['am', '% ao mês'], ['aa', '% ao ano']] },
-    { name: 'ParcelaInformada', label: 'Parcela do contrato (para achar a taxa)', type: 'money', value: '' },
+    { name: 'ParcelaInformada', label: 'Parcela do contrato', type: 'money', value: c.Parcela ? brlInput(c.Parcela) : '', help: 'Com a taxa: a parcela fica exatamente esta (a diferença para o valor recebido é IOF/seguro embutido). Sem a taxa: o app descobre a taxa.' },
     { name: 'Encargos', label: 'Seguro + tarifa por mês', type: 'money', value: c.Encargos ? brlInput(c.Encargos) : '' },
     { name: 'TaxaAdm', label: 'Taxa de administração (% do total)', type: 'dec', value: c.TaxaAdm ? String(c.TaxaAdm).replace('.', ',') : '15' },
     { name: 'FundoReserva', label: 'Fundo de reserva (%)', type: 'dec', value: c.FundoReserva ? String(c.FundoReserva).replace('.', ',') : '2' },

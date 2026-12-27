@@ -15,9 +15,11 @@ function createFixtureHttp(mapa) {
         if (mapa[u]) return mapa[u];
         const alt = semQuery[u.split('?')[0] + '|' + (u.match(/sgs\.\d+/) || [''])[0]];
         if (alt && /bcb\.gov\.br/.test(u)) return alt;
-        // Yahoo: um período maior já gravado contém o menor (range=1y cabe no range=5y)
+        // Yahoo: um período maior já gravado contém o menor (range=1y cabe no range=5y); gravações antigas sem desdobramentos
         if (/finance\/chart\//.test(u) && /range=/.test(u)) {
-          for (const r of ['5y', '2y', '1y', 'max']) { const v = mapa[u.replace(/range=[^&]+/, 'range=' + r)]; if (v) return v; }
+          for (const ev of [u, u.replace('events=div%7Csplit', 'events=div')]) {
+            for (const r of ['5y', '2y', '1y', '10y', 'max']) { const v = mapa[ev.replace(/range=[^&]+/, 'range=' + r)]; if (v) return v; }
+          }
         }
         return { code: 0, text: 'sem internet no preview: ' + u };
       });

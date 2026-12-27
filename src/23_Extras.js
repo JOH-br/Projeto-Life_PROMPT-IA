@@ -568,3 +568,132 @@ const Bot = {
   /** HTML seguro para o Telegram (só <b>, <i>). */
   esc(s) { return String(s === null || s === undefined ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 };
+
+/**
+ * "E se eu tivesse mantido?": carteira de mentira para ver quanto valeria hoje o que foi vendido.
+ * Cada item aceita o que a pessoa lembra:
+ *  - preço por ação + quantidade, ou o total pago (+ quantidade ou preço), e/ou
+ *  - a data (dia, mês "03/2021" ou só o ano "2021"): sem preço, usa o fechamento daquele dia.
+ * Os preços do Yahoo já vêm ajustados por desdobramento: com a data, a quantidade de hoje é a
+ * comprada × os desdobramentos depois dela; sem a data, o app avisa os desdobramentos que existem.
+ * Proventos (também ajustados) e "se fosse CDI" só com a data.
+ */
+const SimCarteira = {
+  /** '2021' → 2021-01-01 · '03/2021' ou '2021-03' → 2021-03-01 · dd/mm/aaaa → iso. */
+  data(v) {
+    const s = String(v || '').trim();
+    if (!s) return '';
+    let m = s.match(/^(\d{4})$/);
+    if (m) return m[1] + '-01-01';
+    m = s.match(/^(\d{1,2})[/-](\d{4})$/);
+    if (m) return m[2] + '-' + ('0' + m[1]).slice(-2) + '-01';
+    m = s.match(/^(\d{4})-(\d{2})$/);
+    if (m) return s + '-01';
+    const iso = U.toIso(s);
+    return /^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso : '';
+  },
+
+  /** Primeiro pregão na data ou depois (comprou em "2021" = no 1º pregão do ano). */
+  pregaoDesde(serie, iso) {
+    const d = (serie && serie.datas) || [];
+    if (!d.length || iso < U.addDays(d[0], -7)) return null;
+    let lo = 0, hi = d.length - 1;
+    if (d[hi] < iso) return { data: d[hi], preco: serie.c[hi] };
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (d[mid] >= iso) hi = mid; else lo = mid + 1; }
+    return { data: d[lo], preco: serie.c[lo] };
+  },
+
+  /** Produto dos desdobramentos/grupamentos com data em (de, ate]. */
+  fatorSplits(serie, de, ate) {
+    return ((serie && serie.splits) || []).filter(x => x.data > de && (!ate || x.data <= ate)).reduce((f, x) => f * x.fator, 1);
+  },
+
+  /**
+   * itens: [{ id, Ticker, Qtd, PrecoPago, TotalPago, Data, TotalVenda, DataVenda }]
+   * series: { TICKER: { datas, c, div, splits, preco, moeda, nome } }
+   * ctx: { hoje, cdiFator(de, ate) → fator | null, fx: { USD: cotação em R$ hoje }, fxEm(moeda, iso) → cotação | null }
+   */
+  calcular(itens, series, ctx) {
+    ctx = ctx || {};
+    const hoje = ctx.hoje || Db.today();
+    const r2 = U.round2;
+    const linhas = (itens || []).map(it => {
+      const tk = String(it.Ticker || '').toUpperCase().trim();
+      const s = series[tk];
+      const base = { id: it.id, Ticker: tk, Data: SimCarteira.data(it.Data), entrada: it };
+      if (!s || s.erro) return Object.assign(base, { erro: (s && s.erro) || 'Sem cotação para ' + tk + '.' });
+      const data = base.Data;
+      const fator = data ? SimCarteira.fatorSplits(s, data, hoje) : 1;
+      let preco = U.num(it.PrecoPago), qtd = U.num(it.Qtd), total = U.num(it.TotalPago), origem = 'informado';
+      if (!preco && total && qtd) preco = total / qtd;
+      if (!preco && data) {
+        const pg = SimCarteira.pregaoDesde(s, data);
+        if (pg === null) return Object.assign(base, { erro: 'Não há cotação de ' + tk + ' em ' + data.split('-').reverse().join('/') + ' (o histórico começa em ' + (s.datas[0] || '?').split('-').reverse().join('/') + ').' });
+        preco = pg.preco * fator;                // preço da época (o do Yahoo é ajustado)
+        origem = 'fechamento de ' + pg.data.split('-').reverse().join('/');
+      }
+      if (!preco) return Object.assign(base, { erro: 'Informe o preço pago, o total pago com a quantidade, ou a data.' });
+      if (!qtd && total) qtd = total / preco;
+      if (!qtd) return Object.assign(base, { erro: 'Informe a quantidade ou o total pago.' });
+      const investido = total || qtd * preco;
+      const qtdHoje = qtd * fator;
+      const precoHoje = U.num(s.preco || s.c[s.c.length - 1]);
+      const valorHoje = qtdHoje * precoHoje;
+      const proventos = data ? (s.div || []).filter(d => d.data > data && d.data <= hoje).reduce((a, d) => a + d.valor * qtdHoje, 0) : null;
+      const total1 = valorHoje + (proventos || 0);
+      const dias = data ? U.diffDays(data, hoje) : null;
+      const out = Object.assign(base, {
+        nome: s.nome || tk, moeda: s.moeda || 'BRL', origemPreco: origem,
+        qtd: Math.round(qtd * 1e6) / 1e6, qtdHoje: Math.round(qtdHoje * 1e6) / 1e6, fatorSplits: fator,
+        precoCompra: Math.round(preco * 1e4) / 1e4, precoHoje: Math.round(precoHoje * 1e4) / 1e4,
+        investido: r2(investido), valorHoje: r2(valorHoje), proventos: proventos === null ? null : r2(proventos),
+        resultado: r2(total1 - investido), resultadoPct: investido ? (total1 / investido - 1) * 100 : 0,
+        anualPct: dias && dias >= 180 && investido > 0 && total1 > 0 ? (Math.pow(total1 / investido, 365 / dias) - 1) * 100 : null
+      });
+      // sem a data, avisa os desdobramentos do histórico (a quantidade de hoje pode ser maior)
+      if (!data && (s.splits || []).length) out.avisoSplits = s.splits.map(x => x.data.split('-').reverse().join('/') + ' (' + x.texto + ')');
+      const fxC = out.moeda === 'BRL' ? 1 : (data && ctx.fxEm ? ctx.fxEm(out.moeda, data) : null) || (ctx.fx || {})[out.moeda] || null;
+      const fxH = out.moeda === 'BRL' ? 1 : (ctx.fx || {})[out.moeda] || null;
+      out.investidoBrl = fxC ? r2(investido * fxC) : null;
+      out.totalHojeBrl = fxH ? r2(total1 * fxH) : null;
+      if (data && ctx.cdiFator && out.investidoBrl !== null) {
+        const f = ctx.cdiFator(data, hoje);
+        if (f) out.seCdi = r2(out.investidoBrl * f);
+      }
+      const venda = U.num(it.TotalVenda);
+      if (venda > 0) {
+        out.venda = { recebido: r2(venda), dataVenda: SimCarteira.data(it.DataVenda) };
+        out.venda.diferenca = out.totalHojeBrl === null ? null : r2(out.totalHojeBrl - venda);
+        if (out.venda.dataVenda && ctx.cdiFator) {
+          const f = ctx.cdiFator(out.venda.dataVenda, hoje);
+          if (f) out.venda.vendaNoCdi = r2(venda * f);
+        }
+      }
+      return out;
+    });
+    const ok = linhas.filter(l => !l.erro);
+    const soma = f => r2(ok.reduce((a, l) => a + (U.num(f(l)) || 0), 0));
+    const comCdi = ok.filter(l => l.seCdi !== undefined);
+    const investido = soma(l => l.investidoBrl), hojeT = soma(l => l.totalHojeBrl);
+    const totais = {
+      investido, totalHoje: hojeT, proventos: soma(l => l.proventos === null ? 0 : (l.moeda === 'BRL' ? l.proventos : 0)),
+      resultado: r2(hojeT - investido), resultadoPct: investido ? (hojeT / investido - 1) * 100 : 0,
+      recebidoVendas: soma(l => l.venda ? l.venda.recebido : 0),
+      comCdi: comCdi.length, cdiInvestido: r2(comCdi.reduce((a, l) => a + l.investidoBrl, 0)), seCdi: r2(comCdi.reduce((a, l) => a + l.seCdi, 0)),
+      cdiHojeCarteira: r2(comCdi.reduce((a, l) => a + l.totalHojeBrl, 0))
+    };
+    return { linhas, totais, leitura: SimCarteira.leitura(ok, totais) };
+  },
+
+  leitura(ok, t) {
+    if (!ok.length) return [];
+    const L = [];
+    L.push('Mantendo tudo, o que custou ' + U.brl(t.investido) + ' valeria ' + U.brl(t.totalHoje) + ' hoje (' + (t.resultado >= 0 ? '+' : '') + U.brl(t.resultado) + ', ' + (t.resultadoPct >= 0 ? '+' : '') + t.resultadoPct.toFixed(1).replace('.', ',') + '%)' + (t.proventos ? ', já contando ' + U.brl(t.proventos) + ' de proventos' : '') + '.');
+    const ord = ok.slice().sort((a, b) => b.resultadoPct - a.resultadoPct);
+    if (ord.length > 1) L.push('Melhor: ' + ord[0].Ticker + ' (' + (ord[0].resultadoPct >= 0 ? '+' : '') + ord[0].resultadoPct.toFixed(0) + '%). Pior: ' + ord[ord.length - 1].Ticker + ' (' + (ord[ord.length - 1].resultadoPct >= 0 ? '+' : '') + ord[ord.length - 1].resultadoPct.toFixed(0) + '%).');
+    if (t.comCdi) L.push('Nos ' + t.comCdi + ' com data, o mesmo dinheiro no CDI daria ' + U.brl(t.seCdi) + ' contra ' + U.brl(t.cdiHojeCarteira) + ' mantendo as ações: ' + (t.cdiHojeCarteira >= t.seCdi ? 'manter ganharia do CDI.' : 'o CDI ganharia.'));
+    if (t.recebidoVendas) L.push('Nas vendas você recebeu ' + U.brl(t.recebidoVendas) + ' no total.');
+    if (ok.some(l => l.avisoSplits)) L.push('Alguns ativos tiveram desdobramento/grupamento: sem a data da compra, a quantidade de hoje pode ser outra. Informe ao menos o ano.');
+    return L;
+  }
+};

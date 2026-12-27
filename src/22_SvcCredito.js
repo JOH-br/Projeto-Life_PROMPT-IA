@@ -57,11 +57,18 @@ Object.assign(Svc, {
       taxaMes = t;
     }
     if (tipo !== 'consorcio' && taxaMes < 0) throw new Error('Taxa inválida.');
-    const inicio = String(p.Inicio || U.comp(Db.today())).slice(0, 7);
+    const sistema = tipo === 'consorcio' ? '' : (String(p.Sistema).toUpperCase() === 'SAC' ? 'SAC' : 'PRICE');
+    // Price: a parcela do contrato fica exatamente a informada (com a taxa, o saldo sai dela)
+    const parcela = sistema === 'PRICE' && U.num(p.ParcelaInformada) > 0 ? U.round2(U.num(p.ParcelaInformada)) : 0;
+    if (parcela && parcela <= U.num(p.Encargos)) throw new Error('A parcela precisa ser maior que o seguro + tarifa.');
+    // contratou antes: "já paguei N" → a 1ª parcela foi N meses antes deste
+    const pagas = Math.round(U.num(p.ParcelasPagas));
+    if (pagas >= prazo) throw new Error('Já pagou todas as parcelas? Então cadastre como quitado (ou confira o prazo).');
+    const inicio = pagas > 0 ? U.addMonths(U.comp(Db.today()), -pagas) : String(p.Inicio || U.comp(Db.today())).slice(0, 7);
     return {
       Tipo: tipo, Nome: String(p.Nome || TIPOS_CONTRATO[tipo]).trim(), Credor: String(p.Credor || '').trim(),
-      Sistema: tipo === 'consorcio' ? '' : (String(p.Sistema).toUpperCase() === 'SAC' ? 'SAC' : 'PRICE'),
-      Valor: valor, TaxaMes: tipo === 'consorcio' ? 0 : Math.round(taxaMes * 1e6) / 1e6, Prazo: prazo, Inicio: inicio,
+      Sistema: sistema,
+      Valor: valor, TaxaMes: tipo === 'consorcio' ? 0 : Math.round(taxaMes * 1e6) / 1e6, Prazo: prazo, Parcela: parcela, Inicio: inicio,
       Dia: Math.min(31, Math.max(1, Math.round(U.num(p.Dia)) || 10)), Encargos: U.round2(U.num(p.Encargos)),
       TaxaAdm: tipo === 'consorcio' ? U.num(p.TaxaAdm) : 0, FundoReserva: tipo === 'consorcio' ? U.num(p.FundoReserva) : 0,
       Reajuste: tipo === 'consorcio' ? U.num(p.Reajuste) : 0,

@@ -19,7 +19,7 @@ const SCHEMA = {
   // dívidas a negociar: valor original, com juros, proposta à vista e parcelada
   FIN_Dividas: 'ID:t Credor:t Inicio:d ValorOriginal:n ValorAtual:n VistaValor:n Entrada:n Parcelas:n ValorParcela:n Status:t Obs:t AtualizadoEm:t CriadoEm:t',
   // empréstimos, financiamentos e consórcios em andamento; Amortizacoes = JSON [{id, comp, valor, modo, tipo, data, contaId}]
-  FIN_Contratos: 'ID:t Tipo:t Nome:t Credor:t Sistema:t Valor:n TaxaMes:n Prazo:n Inicio:t Dia:n Encargos:n TaxaAdm:n FundoReserva:n Reajuste:n Contemplacao:t Credito:n Amortizacoes:t GerarContas:b Categoria:t Status:t Obs:t AtualizadoEm:t CriadoEm:t',
+  FIN_Contratos: 'ID:t Tipo:t Nome:t Credor:t Sistema:t Valor:n TaxaMes:n Prazo:n Parcela:n Inicio:t Dia:n Encargos:n TaxaAdm:n FundoReserva:n Reajuste:n Contemplacao:t Credito:n Amortizacoes:t GerarContas:b Categoria:t Status:t Obs:t AtualizadoEm:t CriadoEm:t',
 
   // ── Salário & ponto ─────────────────────────────────────────
   PONTO_Dias: 'ID:t Data:d Tipo:t Marcacoes:t Horas:t Obs:t AtualizadoEm:t',
