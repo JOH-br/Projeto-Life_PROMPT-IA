@@ -123,6 +123,11 @@ const Insights = {
     (ctx.consultas || []).forEach(c => push('aviso', 'Consulta ' + (c.Data === ctx.hoje ? 'hoje' : 'em ' + Insights.dataBr(c.Data)) + (c.Hora ? ' às ' + c.Hora : '') + ': ' + c.Titulo, c.Detalhe || ''));
     // ── revisão do mês e IR ──
     if (ctx.revisaoPendente) push('dica', 'Revisão de ' + ctx.revisaoPendente.slice(5) + '/' + ctx.revisaoPendente.slice(0, 4), 'Leva 5 minutos: atualize as metas e anote o que funcionou. Em Metas → Revisão do mês.');
+    if (ctx.rodizioHoje && ctx.rodizioHoje.length) push('aviso', 'Hoje tem rodízio', ctx.rodizioHoje.join(' '));
+    else if (ctx.rodizioAmanha && ctx.rodizioAmanha.length && String(ctx.agora || '') >= '17:00') push('dica', 'Amanhã tem rodízio', ctx.rodizioAmanha.join(' '));
+    if (ctx.casaAcabando && ctx.casaAcabando.length) push('aviso', ctx.casaAcabando.length === 1 ? 'Acabando em casa: ' + ctx.casaAcabando[0].nome : ctx.casaAcabando.length + ' itens acabando em casa', ctx.casaAcabando.slice(0, 5).map(i => i.nome + (i.status === 'acabou' ? ' (acabou)' : i.dias !== null && i.dias !== undefined ? ' (~' + i.dias + ' dia' + (i.dias === 1 ? '' : 's') + ')' : '')).join(', ') + '. O que acaba vai sozinho para a lista de compras.');
+    if (ctx.casaVencendo && ctx.casaVencendo.length) push('aviso', 'Vence logo: ' + ctx.casaVencendo.slice(0, 3).map(i => i.nome).join(', '), ctx.casaVencendo.map(i => i.nome + (i.dias < 0 ? ' venceu' : i.dias === 0 ? ' vence hoje' : ' em ' + i.dias + ' dia(s)')).join(', ') + '. Use primeiro.');
+    (ctx.viagens || []).forEach(v => { if (v.atrasados.length) push('aviso', 'Viagem para ' + v.destino + ' em ' + v.faltam + ' dia(s)', 'Ainda falta: ' + v.atrasados.slice(0, 3).join('; ') + '.'); });
     if (ctx.darf) push('aviso', 'DARF de ' + ctx.darf.comp.slice(5) + '/' + ctx.darf.comp.slice(0, 4) + ': ' + U.brl(ctx.darf.darf + ctx.darf.cripto.imposto), 'IR sobre vendas em bolsa, vence em ' + Insights.dataBr(ctx.darf.vencimento) + '. Em Investimentos → IR dá para lançar como conta.');
 
     if (!out.length) push('ok', 'Tudo em dia', 'Nenhuma conta vencida ou saldo negativo à vista.');

@@ -198,6 +198,20 @@ const Vida = {
       return { acao: 'medida', Tipo: 'agua', Valor: un === 'ml' ? q / 1000 : q, Data: data, resumo: 'Água ' + (un === 'ml' ? q / 1000 : q) + ' L' };
     }
     if ((m = t.match(/\b(?:treinei|academia|corri|caminhei)\b.*?(\d+)\s*(min|minutos|h)\b/))) return { acao: 'medida', Tipo: 'treino', Valor: m[2] === 'h' ? Number(m[1]) * 60 : Number(m[1]), Data: data, resumo: 'Treino ' + m[1] + ' ' + m[2] };
+    // casa: "acabou o leite", "abri o shampoo"
+    const nomeCasa = s => s.replace(/\b(hoje|ontem|anteontem)\b/gi, '').replace(/\b\d{1,2}\/\d{1,2}(\/\d{2,4})?\b/g, '').replace(/^(o|a|os|as|um|uma|meu|minha)\s+/i, '').replace(/\s+/g, ' ').trim();
+    if ((m = t.match(/^(acabou|acabaram|terminou|terminaram)\s+(.+)$/))) return { acao: 'casa', Tipo: 'acabou', Nome: nomeCasa(bruto.replace(/^\S+\s+/, '')), Data: data, resumo: 'Acabou' };
+    if ((m = t.match(/^(abri|comecei a usar)\s+(.+)$/))) return { acao: 'casa', Tipo: 'abriu', Nome: nomeCasa(bruto.replace(/^(abri|comecei a usar)\s+/i, '')), Data: data, resumo: 'Abriu' };
+    // guarda-roupa: "não sei o que vestir", "look trabalho", "look trabalho sem:id1,id2", "usei look id1,id2"
+    if ((m = t.match(/^usei look\s+([\w|,.-]+)$/))) return { acao: 'usarLook', ids: bruto.replace(/^usei look\s+/i, '').split(',').filter(Boolean), resumo: 'Look usado' };
+    if ((m = t.match(/^look(?:\s+([a-z]+))?(?:\s+sem:([\w|,.-]+))?$/)) || /(o que|que roupa).*(vestir|visto|usar hoje)|\bnao sei o que (vestir|usar)\b|\bmonta\w* (um )?look\b|\bme (ajuda|ajude) a (me )?vestir\b/.test(t)) {
+      const oc = (m && m[1]) || ((t.match(/\b(trabalho|trabalhar|festa|academia|treino|encontro|date|casa|passeio|shopping|balada|casamento|igreja|praia)\b/) || [])[1] || '');
+      const mapa = { trabalhar: 'trabalho', festa: 'social', casamento: 'social', balada: 'social', igreja: 'social', academia: 'esporte', treino: 'esporte', date: 'encontro', passeio: 'casual', shopping: 'casual', praia: 'casual' };
+      const evitar = m && m[2] ? bruto.slice(bruto.toLowerCase().indexOf('sem:') + 4).split(',').filter(Boolean) : [];
+      const ocasiao = mapa[oc] || oc;
+      return { acao: 'look', ocasiao: ['trabalho', 'casual', 'social', 'encontro', 'esporte', 'casa'].indexOf(ocasiao) >= 0 ? ocasiao : '', evitar, resumo: 'Look' };
+    }
+    if (/^(rodizio|tenho rodizio|e rodizio|hoje e rodizio|meu rodizio)\b/.test(t)) return { acao: 'rodizio', resumo: 'Rodízio' };
     // verbo no passado = hábito feito ("li hoje", "meditei", "estudei ontem")
     const PASSADO = { li: 'ler', meditei: 'medit', estudei: 'estud', corri: 'corr', caminhei: 'caminh', treinei: 'trein', alonguei: 'along', escrevi: 'escrev' };
     if ((m = t.match(/^(li|meditei|estudei|corri|caminhei|treinei|alonguei|escrevi)\b(?!.*\d+\s*(min|minutos|h)\b)/))) return { acao: 'habito', Nome: PASSADO[m[1]], Data: data, resumo: 'Hábito: ' + m[1] };

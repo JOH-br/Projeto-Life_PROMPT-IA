@@ -27,13 +27,13 @@ const API_LEITURA_PURA = {
   'habitos.listar': 1, 'saude.listar': 1, 'docs.listar': 1, 'notas.listar': 1, 'agenda': 1, 'itens.listar': 1, 'dividas.listar': 1,
   'credito.listar': 1, 'credito.simular': 1, 'credito.amortizacao': 1, 'credito.comparar': 1,
   'extrato.previa': 1, 'cartoes.listar': 1, 'orcamento': 1, 'ponto.espelho': 1, 'salario.he': 1, 'inv.nota.previa': 1, 'inv.ir': 1,
-  'inv.rebalancear': 1, 'mkt.noticias.ia': 1, 'mkt.comparar': 1, 'inv.sim': 1, 'metas.revisao': 1, 'saude.extras': 1, 'compras.precos': 1,
+  'inv.rebalancear': 1, 'mkt.noticias.ia': 1, 'mkt.comparar': 1, 'inv.sim': 1, 'casa': 1, 'roupas': 1, 'roupas.look': 1, 'livros': 1, 'carros': 1, 'lugares': 1, 'foto.ver': 1, 'metas.revisao': 1, 'saude.extras': 1, 'compras.precos': 1,
   'matinal.status': 1, 'telegram.status': 1
 };
 /** Leituras que às vezes gravam (contas fixas do mês, foto da carteira, nota da watchlist): com lock, mas com cache. */
 const API_LEITURA_COM_LOCK = { 'painel': 1, 'contas.listar': 1, 'inv.carteira': 1, 'mkt.analisar': 1, 'assistente.matinal': 1 };
 /** Validade (s) do cache das respostas que dependem de cotação ou do Google Agenda; o resto vale até mudar a versão. */
-const API_TTL = { 'dividas.listar': 3600, 'credito.listar': 3600, 'credito.amortizacao': 3600, 'inv.carteira': 600, 'mkt.analisar': 900, 'mkt.macro': 1800, 'mkt.buscar': 3600, 'agenda': 900, 'painel': 1800, 'mkt.noticias.ia': 10800, 'mkt.comparar': 1800, 'inv.sim': 900, 'assistente.matinal': 900, 'matinal.status': 300, 'telegram.status': 60 };
+const API_TTL = { 'dividas.listar': 3600, 'credito.listar': 3600, 'credito.amortizacao': 3600, 'inv.carteira': 600, 'mkt.analisar': 900, 'mkt.macro': 1800, 'mkt.buscar': 3600, 'agenda': 900, 'painel': 1800, 'mkt.noticias.ia': 10800, 'mkt.comparar': 1800, 'inv.sim': 900, 'roupas': 3600, 'roupas.look': 1800, 'lugares': 3600, 'assistente.matinal': 900, 'matinal.status': 300, 'telegram.status': 60 };
 
 /**
  * Chamado pela interface: google.script.run.api(acao, payloadJson).

@@ -10,7 +10,7 @@ const vm = require('vm');
 
 const SRC = path.join(__dirname, '..', 'src');
 const CORE = ['00_Util.js', '01_Schema.js', '10_Payroll.js', '11_Finance.js', '12_Insights.js', '13_Beneficios.js', '14_Quant.js', '15_Invest.js',
-  '16_Planos.js', '17_Vida.js', '18_Mercado.js', '19_Credito.js', '23_Extras.js', '20_Services.js', '21_SvcMais.js', '22_SvcCredito.js', '24_SvcExtras.js', '30_Api.js'];
+  '16_Planos.js', '17_Vida.js', '18_Mercado.js', '19_Credito.js', '23_Extras.js', '25_Casa.js', '20_Services.js', '21_SvcMais.js', '22_SvcCredito.js', '24_SvcExtras.js', '26_SvcCasa.js', '30_Api.js'];
 
 function load(opts) {
   const ctx = vm.createContext({ console });
@@ -26,7 +26,7 @@ function load(opts) {
   `, ctx);
   (ctx.__opts.extra || []).forEach(f => vm.runInContext(fs.readFileSync(f, 'utf8'), ctx, { filename: path.basename(f) }));
   ctx.__run = code => vm.runInContext(code, ctx);
-  return vm.runInContext('({ run: __run, U, SCHEMA_COLS, Payroll, PAYROLL_DEFAULTS, Beneficios, Finance, Insights, Quant, Invest, Planos, Vida, Mercado, Credito, Extrato, Cartao, Orcamento, Espelho, NotaCorretagem, IrMensal, Rebalancear, Comparar, SonoTurno, Precos, Remedios, Bot, SimCarteira, Svc, Api, Db, Http, Kv })', ctx);
+  return vm.runInContext('({ run: __run, U, SCHEMA_COLS, Payroll, PAYROLL_DEFAULTS, Beneficios, Finance, Insights, Quant, Invest, Planos, Vida, Mercado, Credito, Extrato, Cartao, Orcamento, Espelho, NotaCorretagem, IrMensal, Rebalancear, Comparar, SonoTurno, Precos, Remedios, Bot, SimCarteira, Casa, Look, Rodizio, Viagem, Livros, OCASIOES, Svc, Api, Db, Http, Kv })', ctx);
 }
 
 module.exports = { load, CORE, SRC };

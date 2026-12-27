@@ -109,6 +109,14 @@ Projeto pessoal feito com **engenharia de prompt**: o código foi escrito em par
 - **Documentos e validades** (CNH, seguro, garantia, IPVA…) com aviso antecipado e **anexo** (foto ou PDF) numa pasta `Life · anexos` do seu Drive. **Notas** em **Markdown com prévia**, busca, tags e fixar.
 - **Assistente (Lumi)**: lança por texto ou responde perguntas com os seus dados (Gemini; se o Google aposentar o modelo, o app passa sozinho para o seguinte). Sem a chave, responde com as dicas automáticas. **Resumo da manhã** por e-mail e/ou Telegram (saldo, contas, agenda, remédios, tarefas, alertas). **Bot no Telegram**: mesmos lançamentos por mensagem, `/resumo`, `/saldo`, `/contas`, `/tarefas`; só o seu chat é atendido.
 
+### 🏡 Casa & carro · 👕 Guarda-roupa · 📚 Livros · 🧳 Lugares & viagens
+- **Mapa da casa (sandbox)**: desenhe os cômodos e arraste os móveis (geladeira, armário, despensa, estante, guarda-roupa…) num grid; tem uma planta pronta para começar. Tocar num móvel mostra o que tem dentro.
+- **Inventário com previsão**: cada item tem a quantidade em casa, o tamanho (g, ml, L, un.), o preço (com preço por kg/L), a validade e uma foto. “Abri” e “Acabou” medem quanto cada um dura (média das últimas 5 vezes); com isso o app prevê quando vai acabar e **põe na lista de compras antes de faltar**. Comprar pela lista soma no estoque sozinho. Também por texto: “acabou o leite”, “abri o shampoo”.
+- **Guarda-roupa com fotos** (a miniatura é reduzida no navegador) e **look do dia**: “não sei o que vestir” → o Lumi pergunta para onde você vai e monta o look com as suas peças, pela ocasião, pelo clima da sua cidade e pelo que você usou há pouco; “Outro” troca as peças. Mostra as peças paradas há 6 meses.
+- **Livros**: lendo, quero ler, lidos e emprestados; ritmo de leitura, previsão de término e meta do ano.
+- **Carro e rodízio**: pela placa, aviso no dia (e na véspera à noite) no Início, na agenda, no resumo da manhã e no chat. Padrão: rodízio de São Paulo (sem rodízio em feriado); a regra pode ser trocada.
+- **Lugares e viagens**: favoritos, “quero conhecer” e “já fui”. Um lugar vira viagem com **distância e custo estimado** (combustível, pedágio, passagem, hospedagem, comida e passeios), **checklist** do que fazer antes (com prazo e aviso de atrasado) e do que levar, alerta de rodízio no dia da saída, **meta** para juntar o dinheiro e roteiro escrito pela IA.
+
 ### ✨ Interface
 - Design próprio em CSS (tokens, claro/escuro, mobile com barra inferior), ícones SVG desenhados para o app, esqueletos de carregamento, barra de progresso, botões com carregando, gráficos animados e transição entre telas.
 - **Ctrl+K**: busca de telas e lançamento rápido de qualquer lugar.
@@ -134,6 +142,7 @@ Liga em **Investimentos → Rotina diária** ou em **Módulos**.
 | Cripto (reserva e busca) | CoinGecko |
 | CDI, Selic, meta Selic, IPCA | Banco Central (SGS: séries 12, 11, 432, 433) |
 | Notícias | Google Notícias (RSS) |
+| Clima e cidades (look do dia, viagens) | Open-Meteo (previsão e geocodificação) |
 | IA (opcional) | Gemini, com `GEMINI_API_KEY` nas propriedades do script |
 
 As respostas ficam em cache (CacheService) para não repetir chamadas.
@@ -166,6 +175,8 @@ Projeto-Life_PROMPT-IA/
 │   ├── 21_SvcMais.js    casos de uso dos demais módulos + rotina diária
 │   ├── 22_SvcCredito.js casos de uso do crédito
 │   ├── 24_SvcExtras.js  casos de uso das funções novas + resumo da manhã
+│   ├── 25_Casa.js       estoque e previsão de consumo, look, rodízio, custo/checklist de viagem, ritmo de leitura (puro)
+│   ├── 26_SvcCasa.js    casos de uso de casa, roupas, livros, carro, lugares e viagens; fotos e clima
 │   ├── 30_Api.js        Api.call(acao, payload): única porta da interface
 │   ├── 90_WebApp.js     doGet (template + include) e api() com LockService   ┐
 │   ├── 91_DbSheets.js   Db sobre Google Sheets                                │
@@ -185,6 +196,7 @@ Projeto-Life_PROMPT-IA/
 │   ├── ui_planos.html   Planos e Ideias
 │   ├── ui_vida.html     Metas, Hábitos, Tarefas, Compras, Agenda, Documentos, Notas, Assistente, Módulos
 │   ├── ui_extras.html   telas das funções novas (extrato, cartões, orçamento, HE, IR, comparar, revisão…)
+│   ├── ui_casa.html     mapa da casa, inventário, carro, guarda-roupa, livros, lugares e viagens
 │   └── ui_lumi.html     o mascote Lumi (3D + SVG) e o chat flutuante
 ├── dev/                 Db em memória, Http gravado/real, seed (dados fictícios), preview, importadores de planilha
 ├── dados/               backups gerados e cotações gravadas (só no PC, fora do Git)
@@ -212,6 +224,7 @@ Por isso o mesmo código roda no Apps Script, nos testes em Node e no navegador 
 - investimentos e mercado: `INV_Ativos`, `INV_Movimentos`, `INV_Snapshots`, `MKT_Watchlist`, `MKT_Alertas`, `MKT_Eventos`;
 - planos e ideias: `PLAN_Planos`, `IDEIAS`;
 - vida: `METAS`, `HAB_Habitos`, `HAB_Registros`, `SAU_Medidas`, `DOC_Itens`, `NOTAS`, `LIFE_Itens` (tarefas, compras, remédios, consultas), `COMP_Precos`;
+- casa: `CASA_Locais` (cômodos e móveis do mapa), `CASA_Itens`, `CASA_Eventos` (abriu, acabou, entrou), `ROUPAS`, `LIVROS`, `LUGARES`, `VIAGENS`, `FOTOS` (miniaturas);
 - `AI_Log`.
 
 As colunas estão em [`src/01_Schema.js`](src/01_Schema.js) e são lidas pelo nome do cabeçalho. Aba ou coluna nova no schema é criada sozinha na primeira leitura (`setupLife()` faz o mesmo e formata).
@@ -223,7 +236,7 @@ As colunas estão em [`src/01_Schema.js`](src/01_Schema.js) e são lidas pelo no
 ### Desenvolver no PC
 ```bash
 cd Projeto-Life_PROMPT-IA
-npm test              # 105 testes: salário, impostos, benefícios, quant, carteira, crédito, extrato, cartão, IR, comandos…
+npm test              # 114 testes: salário, impostos, benefícios, quant, carteira, crédito, extrato, cartão, IR, casa, look, rodízio, viagens, comandos…
 npm run importar      # converte uma planilha de folha (.xlsx) num backup do Life em dados/
 npm run importar:contas  # converte uma planilha de contas (.xlsx) num backup em dados/ (modo mesclar)
 npm run preview       # gera dist/preview.html: abra no navegador

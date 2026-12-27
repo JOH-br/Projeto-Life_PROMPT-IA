@@ -258,7 +258,8 @@ async function enviarChat(q) {
   let r = null;
   try { r = await call('cmd.executar', { texto: q }); } catch (err) { r = null; }
   if (r && r.entendeu) {
-    S.chat.push({ de: r.ok ? 'ok' : 'ai', txt: (r.ok ? '✓ ' : '') + r.resumo, desfazer: r.ok ? r.desfazer : null });
+    S.chat.forEach(m => { m.opcoes = null; });
+    S.chat.push({ de: r.ok ? 'ok' : 'ai', txt: (r.ok ? '✓ ' : '') + r.resumo, desfazer: r.ok ? r.desfazer : null, opcoes: r.opcoes && r.opcoes.length ? r.opcoes : null });
     pintaChat();
     if (r.ok && window.Lumi) Lumi.reagir('feliz');
     if (r.ok && S.view !== 'assistente') render();
@@ -269,10 +270,20 @@ async function enviarChat(q) {
 function pintaChat() {
   const c = $('#chat');
   if (c) {
-    c.innerHTML = S.chat.length ? S.chat.map((m, k) => `<div class="bubble ${m.de}${m.txt === '…' ? ' digitando' : ''}">${m.txt === '…' ? '' : esc(m.txt)}${m.desfazer && m.desfazer.length ? ` <button class="btn sm ghost" onclick="desfazerChat(${k})">desfazer</button>` : ''}</div>`).join('') : '<div class="muted small">Comece com um lançamento ou uma pergunta.</div>';
+    c.innerHTML = S.chat.length ? S.chat.map(bolhaChat).join('') : '<div class="muted small">Comece com um lançamento ou uma pergunta.</div>';
     c.scrollTop = c.scrollHeight;
   }
   if (window.Lumi) Lumi.pintar();
+}
+/** Uma mensagem da conversa (Assistente e Lumi): texto, desfazer e respostas rápidas. */
+function bolhaChat(m, k) {
+  return `<div class="bubble ${m.de}${m.txt === '…' ? ' digitando' : ''}">${m.txt === '…' ? '' : esc(m.txt)}${m.desfazer && m.desfazer.length ? ` <button class="btn sm ghost" onclick="desfazerChat(${k})">desfazer</button>` : ''}${m.opcoes ? `<div class="row wrap" style="gap:6px;margin-top:8px">${m.opcoes.map((o, i) => `<button class="btn sm" onclick="opcaoChat(${k},${i})">${esc(o.label)}</button>`).join('')}</div>` : ''}</div>`;
+}
+function opcaoChat(k, i) {
+  const m = S.chat[k], o = m && m.opcoes && m.opcoes[i];
+  if (!o) return;
+  m.opcoes = null;
+  enviarChat(o.texto);
 }
 async function desfazerChat(k) {
   const m = S.chat[k];

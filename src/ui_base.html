@@ -16,6 +16,11 @@ const NAV = [
   { id: 'agenda', ic: 'calendar', nome: 'Agenda' },
   { id: 'documentos', ic: 'file', nome: 'Documentos' },
   { id: 'notas', ic: 'sticky', nome: 'Notas' },
+  { grp: 'Casa' },
+  { id: 'casa', ic: 'house', nome: 'Casa & carro' },
+  { id: 'roupas', ic: 'shirt', nome: 'Guarda-roupa' },
+  { id: 'livros', ic: 'book', nome: 'Livros' },
+  { id: 'lugares', ic: 'map', nome: 'Lugares & viagens' },
   { grp: 'Mente' },
   { id: 'ideias', ic: 'bulb', nome: 'Ideias' },
   { id: 'assistente', ic: 'sparkles', nome: 'Assistente' },
@@ -37,9 +42,9 @@ const LEITURAS = new Set(['painel', 'config', 'saldo.atual', 'contas.listar', 'r
   'docs.listar', 'notas.listar', 'agenda', 'itens.listar', 'dividas.listar',
   'credito.listar', 'credito.simular', 'credito.amortizacao', 'credito.comparar',
   'extrato.previa', 'cartoes.listar', 'orcamento', 'ponto.espelho', 'salario.he', 'inv.nota.previa', 'inv.ir', 'inv.rebalancear',
-  'mkt.noticias.ia', 'mkt.comparar', 'inv.sim', 'metas.revisao', 'saude.extras', 'compras.precos', 'assistente.matinal', 'matinal.status', 'telegram.status']);
+  'mkt.noticias.ia', 'mkt.comparar', 'inv.sim', 'casa', 'roupas', 'roupas.look', 'livros', 'carros', 'lugares', 'foto.ver', 'metas.revisao', 'saude.extras', 'compras.precos', 'assistente.matinal', 'matinal.status', 'telegram.status']);
 const NAO_GUARDAR = new Set(['mkt.analisar', 'mkt.buscar', 'planos.simular', 'credito.simular', 'credito.amortizacao', 'credito.comparar',
-  'extrato.previa', 'ponto.espelho', 'salario.he', 'inv.nota.previa', 'inv.rebalancear', 'mkt.comparar', 'assistente.matinal', 'telegram.status']);  // grandes ou de uso único: só na memória
+  'extrato.previa', 'ponto.espelho', 'salario.he', 'inv.nota.previa', 'inv.rebalancear', 'mkt.comparar', 'assistente.matinal', 'telegram.status', 'foto.ver', 'roupas.look']);  // grandes ou de uso único: só na memória
 const CACHE = {};        // chave → { t: quando veio do servidor (0 = guardado de outra visita), s: JSON, dia }
 const PEND = {};         // chave → promessa em andamento (evita pedir a mesma coisa duas vezes)
 const CACHE_LS = 'life-cache-v1';

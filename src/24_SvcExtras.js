@@ -441,6 +441,16 @@ Object.assign(Svc, {
     add('Atenção', p.insights.filter(i => i.nivel === 'alerta' || i.nivel === 'aviso').slice(0, 5).map(i => i.titulo));
     if (p.carteira) add('Carteira', [U.brl(p.carteira.total) + ' · resultado ' + U.brl(p.carteira.resultado)]);
     const dataBr = hoje.split('-').reverse().join('/');
+    try {
+      const cc = Svc.contextoCasa(hoje), l = [];
+      (cc.rodizioHoje || []).forEach(t => l.push('🚗 ' + t));
+      if ((cc.casaAcabando || []).length) l.push('🥫 Acabando: ' + cc.casaAcabando.slice(0, 6).map(i => i.nome).join(', ') + ' (já na lista de compras)');
+      (cc.casaVencendo || []).forEach(i => l.push('📆 ' + i.nome + (i.dias <= 0 ? ' vence hoje' : ' vence em ' + i.dias + ' dia(s)')));
+      (cc.viagens || []).forEach(v => l.push('🧳 ' + v.destino + ' em ' + v.faltam + ' dia(s)' + (v.atrasados.length ? ' · falta: ' + v.atrasados.slice(0, 2).join('; ') : '')));
+      const cl = Svc.climaHoje();
+      if (cl) l.unshift('🌤️ ' + Math.round(cl.min) + '–' + Math.round(cl.max) + '°C' + (cl.chuva >= 40 ? ', chuva ' + cl.chuva + '%' : ''));
+      add('Casa e rua', l);
+    } catch (e) { /* módulo casa sem dados */ }
     const texto = 'Bom dia! Resumo de ' + dataBr + '\n\n' + blocos.map(b => b.titulo.toUpperCase() + '\n' + b.linhas.map(l => '• ' + l).join('\n')).join('\n\n');
     const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
     const html = '<div style="font-family:Inter,system-ui,sans-serif;font-size:14px;line-height:1.55;color:#14202b;max-width:560px">' +

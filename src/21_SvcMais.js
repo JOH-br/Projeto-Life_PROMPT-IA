@@ -331,6 +331,7 @@ Object.assign(Svc, {
     out.mercado = Svc.rotinaMercado();
     Db.all('DOC_Itens').map(d => Vida.documento(d, Db.today())).filter(d => d.status === 'vence logo' && (d.dias === U.num(d.AvisoDias || 30) || d.dias === 7 || d.dias === 1))
       .forEach(d => Svc.alertar('DOC', 'atencao', d.Nome + ' vence em ' + d.dias + ' dia(s)', 'Validade ' + d.Validade.split('-').reverse().join('/') + '.'));
+    try { out.casa = Svc.listaCasa(); } catch (e) { out.casa = { erro: e.message }; }
     Db.setCfg('rotinaUltima', out);
     return out;
   },
@@ -608,6 +609,18 @@ Object.assign(Svc, {
         if (!lancadas['13:' + a + ':2']) itens.push({ data: d.segunda.data, tipo: 'receita', icone: '🎁', titulo: '13º ' + a + ' — 2ª parcela (previsão)', valor: d.segunda.valor });
       });
     } catch (e) { /* sem salário configurado */ }
+    try {
+      const fer = Svc.feriadosMapa(hoje, U.addDays(hoje, dias));
+      (Db.cfg('carros', []) || []).forEach(c => Rodizio.proximos(c, hoje, Math.min(dias, 21), fer).forEach(r => itens.push({ data: r.data, tipo: 'rodizio', icone: '🚗', titulo: 'Rodízio: ' + (c.apelido || c.placa), detalhe: r.texto })));
+      Db.all('VIAGENS').filter(v => v.Ida && v.Status !== 'feita').forEach(v => {
+        itens.push({ data: v.Ida, tipo: 'viagem', icone: '🧳', titulo: 'Viagem: ' + v.Destino });
+        if (v.Volta) itens.push({ data: v.Volta, tipo: 'viagem', icone: '🏠', titulo: 'Volta de ' + v.Destino });
+        Viagem.pendencias(v, hoje).forEach(c => { if (c.data) itens.push({ data: c.data < hoje ? hoje : c.data, tipo: 'viagem', icone: '☑️', titulo: c.texto, detalhe: 'viagem para ' + v.Destino + (c.atrasado ? ' · atrasado' : '') }); });
+      });
+      const ctxC = Svc.contextoCasa(hoje);
+      (ctxC.casaPrevisoes || []).forEach(x => itens.push({ data: x.data, tipo: 'casa', icone: '🥫', titulo: 'Deve acabar: ' + x.nome }));
+      Db.all('CASA_Itens').filter(i => i.Ativo !== false && i.Validade).forEach(i => itens.push({ data: i.Validade, tipo: 'casa', icone: '📆', titulo: 'Vence: ' + i.Nome }));
+    } catch (e) { /* módulo casa sem dados */ }
     if (typeof Calendario !== 'undefined') {
       try { Calendario.eventos(hoje, dias).forEach(e => itens.push(Object.assign({ tipo: 'evento', icone: '📅' }, e))); } catch (e) { /* sem permissão */ }
     }
@@ -663,6 +676,31 @@ Object.assign(Svc, {
       case 'ponto': { Svc.salvarDiaPonto({ Data: c.Data, Tipo: c.Tipo, Marcacoes: c.Marcacoes }); break; }
       case 'ideia': { const i = Svc.salvarIdeia({ Titulo: c.Titulo }); desfaz('IDEIAS', i.ID); break; }
       case 'nota': { const n = Svc.salvarNota({ Texto: c.Texto }); desfaz('NOTAS', n.ID); break; }
+      case 'casa': {
+        const it = Svc.acharItemCasa(c.Nome);
+        if (!it && c.Tipo === 'abriu') return { entendeu: false };   // "abri uma conta…" não é da casa: vai para a IA
+        if (!it) return { entendeu: true, ok: false, resumo: 'Não achei “' + c.Nome + '” na Casa. Cadastre o item em Casa → Itens (com a quantidade) e eu passo a acompanhar.' };
+        const r = Svc.eventoCasa({ ID: it.ID, Tipo: c.Tipo, Data: c.Data });
+        desfaz('CASA_Eventos', r.evento.ID);
+        feito.resumo = (c.Tipo === 'abriu' ? 'Abriu: ' : 'Acabou: ') + it.Nome + ' · em casa: ' + r.sit.estoque + (r.sit.mediaDias ? ' · dura ~' + String(r.sit.mediaDias).replace('.', ',') + (r.sit.mediaDias === 1 ? ' dia' : ' dias') : '') + (r.foiParaLista ? ' · foi para a lista de compras' : '');
+        break;
+      }
+      case 'look': {
+        if (!c.ocasiao) return { entendeu: true, ok: false, resumo: 'Para onde você vai?', opcoes: Object.keys(OCASIOES).map(k => ({ label: OCASIOES[k].nome, texto: 'look ' + k })) };
+        const r = Svc.sugerirLook({ ocasiao: c.ocasiao, evitar: c.evitar });
+        const clima = r.clima ? ' (' + Math.round(r.clima.max) + '°C' + (r.clima.chuva >= 50 ? ', chuva ' + r.clima.chuva + '%' : '') + ')' : '';
+        return {
+          entendeu: true, ok: false, look: r,
+          resumo: 'Look para ' + r.ocasiao.toLowerCase() + clima + ': ' + (r.pecas.length ? r.pecas.map(p => p.Nome).join(' + ') : 'faltam peças') + '. ' + (r.texto || r.motivos.join(' ')) + (r.faltam.length ? ' Falta cadastrar: ' + r.faltam.join(', ') + '.' : ''),
+          opcoes: r.ids.length ? [{ label: 'Vou com este', texto: 'usei look ' + r.ids.join(',') }, { label: 'Outro', texto: 'look ' + c.ocasiao + ' sem:' + (c.evitar || []).concat(r.ids).join(',') }] : []
+        };
+      }
+      case 'usarLook': { Svc.usarLook({ ids: c.ids }); feito.resumo = 'Anotado: ' + c.ids.length + ' peça(s) usadas hoje. Amanhã eu evito repetir.'; break; }
+      case 'rodizio': {
+        const cs = Svc.carros().lista;
+        if (!cs.length) return { entendeu: true, ok: false, resumo: 'Cadastre o carro (placa) em Casa → Carro e eu aviso os dias de rodízio.' };
+        return { entendeu: true, ok: false, resumo: cs.map(x => x.hojeRodizio.restrito ? 'Hoje: ' + x.hojeRodizio.texto : (x.apelido || 'Carro') + ': livre hoje' + (x.proximos[0] ? '; próximo rodízio ' + x.proximos[0].data.split('-').reverse().slice(0, 2).join('/') : '') + '.').join(' ') };
+      }
       default: return { entendeu: false };
     }
     return feito;

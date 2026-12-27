@@ -116,8 +116,38 @@ const Ai = {
       metas: p.metas.map(m => ({ meta: m.titulo, pct: m.pct, alvo: m.alvo, atual: m.atual, prazo: m.prazo })),
       dicasAutomaticas: p.insights.map(i => i.titulo + ': ' + i.texto),
       watchlist: Db.all('MKT_Watchlist').map(w => ({ ticker: w.Ticker, preco: w.UltimoPreco, sinal: w.UltimoSinal, score: w.UltimoScore })),
-      carteiraSimulada: Ai.simulada(pergunta)
+      carteiraSimulada: Ai.simulada(pergunta),
+      casa: Ai.casa(pergunta)
     };
+  },
+
+  /** Casa, roupas, livros e viagens: só o que a pergunta pede (evita mandar o inventário inteiro). */
+  casa(pergunta) {
+    const q = U.fold(pergunta || '');
+    const out = {};
+    try {
+      const ctx = Svc.contextoCasa(Db.today());
+      out.acabando = ctx.casaAcabando; out.vencendo = ctx.casaVencendo;
+      if (ctx.rodizioHoje && ctx.rodizioHoje.length) out.rodizioHoje = ctx.rodizioHoje;
+      if (ctx.viagens && ctx.viagens.length) out.proximasViagens = ctx.viagens;
+      if (/(casa|geladeira|armario|acab|estoque|comprar|compra|dura|despensa)/.test(q)) {
+        const c = Svc.casa();
+        out.itens = c.itens.slice(0, 80).map(i => ({ item: i.Nome, local: i.local, emCasa: i.sit.estoque, medida: i.medida, duraDias: i.sit.mediaDias, acabaEm: i.sit.acabaEstoque, validade: i.sit.validade || undefined, status: i.sit.status }));
+      }
+      if (/(vest|roupa|look|usar hoje|guarda.roupa)/.test(q)) {
+        const r = Svc.roupas();
+        out.roupas = r.pecas.slice(0, 120).map(x => ({ id: x.ID, tipo: x.Tipo, cor: x.Cor, estilo: x.Estilo, clima: x.Estacao, ultimoUso: x.UltimoUso || 'nunca' }));
+        out.climaHoje = r.clima;
+      }
+      if (/(livro|ler|leitura)/.test(q)) out.livros = Svc.livros().lista.filter(l => l.Status !== 'lido').map(l => ({ titulo: l.Titulo, autor: l.Autor, status: l.Status, pct: l.ritmo.pct }));
+      if (/(viag|viajar|passeio|lugar|ferias)/.test(q)) {
+        const l = Svc.lugares();
+        out.lugares = l.lugares.map(x => ({ nome: x.Nome, status: x.Status, cidade: x.Cidade }));
+        out.viagens = l.viagens.map(v => ({ destino: v.Destino, ida: v.Ida, volta: v.Volta, custo: v.custo.total, checklistPct: v.progresso, pendente: v.pendencias.slice(0, 5).map(c => c.texto) }));
+      }
+      if (/(carro|rodizio|placa)/.test(q)) out.carros = Svc.carros().lista.map(c => ({ carro: c.apelido, final: String(c.placa).slice(-1), hoje: c.hojeRodizio.texto || 'livre', proximos: c.proximos.slice(0, 3).map(x => x.data) }));
+    } catch (e) { out.erro = e.message; }
+    return out;
   },
 
   simulada(pergunta) {

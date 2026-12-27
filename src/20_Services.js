@@ -463,7 +463,7 @@ const Svc = {
 
   salvarItem(p) {
     if (!p.Titulo) throw new Error('Informe o título.');
-    const reg = { Modulo: p.Modulo, Titulo: String(p.Titulo).trim(), Detalhe: p.Detalhe || '', Data: U.toIso(p.Data), Prioridade: p.Prioridade || '', Valor: U.round2(U.num(p.Valor)), Repetir: p.Repetir || '', Categoria: p.Categoria || '', Hora: p.Hora || '', Pai: p.Pai || '' };
+    const reg = { Modulo: p.Modulo, Titulo: String(p.Titulo).trim(), Detalhe: p.Detalhe || '', Data: U.toIso(p.Data), Prioridade: p.Prioridade || '', Valor: U.round2(U.num(p.Valor)), Repetir: p.Repetir || '', Categoria: p.Categoria || '', Hora: p.Hora || '', Pai: p.Pai || '', CasaID: p.CasaID || '' };
     if (p.ID) { Object.keys(reg).forEach(k => { if (p[k] === undefined && k !== 'Modulo') delete reg[k]; }); return Db.update('LIFE_Itens', p.ID, reg); }
     return Db.insert('LIFE_Itens', Object.assign({ Feito: false }, reg));
   },
@@ -487,6 +487,8 @@ const Svc = {
       if (feito && !ex) Db.insert('COMP_Precos', { ID: id, Item: it.Titulo, Chave: Precos.chave(it.Titulo), Preco: U.round2(U.num(it.Valor)), Data: Db.today(), Local: it.Categoria || '' });
       if (!feito && ex) Db.remove('COMP_Precos', id);
     }
+    // item da casa comprado: entra no estoque
+    if (it.Modulo === 'compras' && it.CasaID && Svc.compraParaCasa) Svc.compraParaCasa(it, feito);
     return Db.update('LIFE_Itens', it.ID, { Feito: feito });
   },
 
@@ -542,6 +544,7 @@ const Svc = {
         if (ant && (ant.darf > 0 || ant.cripto.imposto > 0) && !Db.all('FIN_Contas').some(c => c.RecorrenciaID === 'darf:' + ant.comp)) out.darf = ant;
       }
     } catch (e) { /* */ }
+    try { if (Svc.contextoCasa) Object.assign(out, Svc.contextoCasa(hoje)); } catch (e) { /* */ }
     return out;
   },
 

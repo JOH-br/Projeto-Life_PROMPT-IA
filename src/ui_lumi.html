@@ -185,7 +185,7 @@ const Lumi = (function () {
   });
   function pintar() {
     const c = document.getElementById('lumi-msgs');
-    c.innerHTML = S.chat.length ? S.chat.map((m, k) => `<div class="bubble ${m.de}${m.txt === '…' ? ' digitando' : ''}">${m.txt === '…' ? '' : esc(m.txt)}${m.desfazer && m.desfazer.length ? ` <button class="btn sm ghost" onclick="desfazerChat(${k})">desfazer</button>` : ''}</div>`).join('')
+    c.innerHTML = S.chat.length ? S.chat.map(bolhaChat).join('')
       : `<div class="bubble ai">Oi! Eu sou o Lumi. Escreva do jeito que falaria: “paguei 120 de luz” vira lançamento na hora (com desfazer); pergunta eu respondo com os seus números.</div>`;
     c.scrollTop = c.scrollHeight;
     chat.classList.toggle('pensando', S.chat.some(m => m.txt === '…'));
@@ -208,7 +208,11 @@ const Lumi = (function () {
     metas: 'Metas financeiras andam sozinhas com o saldo, a carteira ou o FGTS. Faça a revisão do mês comigo!',
     habitos: 'Um toque no ícone marca o hábito de hoje. A chama mostra a sequência.',
     ideias: 'Escreva a ideia do jeito que vier: eu avalio custo, tempo e risco com os seus números e posso virar plano + metas.',
-    compras: 'Ao marcar um item com preço, eu guardo o histórico para você ver se está pagando mais caro.'
+    compras: 'Ao marcar um item com preço, eu guardo o histórico para você ver se está pagando mais caro.',
+    casa: 'Toque na geladeira do mapa para ver o que tem dentro. Diga “acabou o leite” e eu aprendo quanto dura e ponho na lista antes de faltar.',
+    roupas: 'Com as peças cadastradas, é só me dizer “não sei o que vestir”: eu pergunto para onde você vai e monto o look pelo clima.',
+    livros: 'Atualize a página em que parou e eu calculo o seu ritmo e quando termina o livro.',
+    lugares: 'Um lugar em “quero conhecer” vira viagem com um toque: custo, checklist do que levar e meta para juntar o dinheiro.'
   };
   function jaViu(chave) {
     const k = 'life-lumi-viu-' + chave, hoje = hojeLocal();
