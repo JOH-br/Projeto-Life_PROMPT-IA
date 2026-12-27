@@ -67,7 +67,7 @@ Regras de sempre: núcleo puro testado em Node; nada de dado real nos arquivos; 
 - [x] IA sugere o que revisar a partir das notas baixas e das entregas próximas
 
 ## 4. Bancos (só leitura, sem custo)
-- [ ] Android: ler notificações do banco ("compra aprovada R$ X em Y") e lançar como gasto (permissão ligada pelo usuário)
+- [ ] Android: ler notificações do banco ("compra aprovada R$ X em Y") e lançar como gasto (permissão ligada pelo usuário) — feito e compilando no CI; falta testar num celular de verdade
 - [x] Servidor: ler e-mails de compra/Pix do Gmail e lançar (com conferência)
 - [x] Gmail: ler também os e-mails de nota do Moodle e mandar para "Conferir notas" (Estudos)
 - [x] Pasta do Drive: OFX colocado lá é importado sozinho
