@@ -1,0 +1,341 @@
+<script>
+/* ═══════════════ METAS ═══════════════ */
+const VINCULOS = [['manual', 'Atualizo à mão'], ['saldo', 'Saldo da conta'], ['carteira', 'Valor da carteira'], ['fgts', 'Saldo do FGTS'], ['patrimonio', 'Patrimônio (saldo + carteira + FGTS)']];
+const TIPOS_META = [['financeira', 'Financeira'], ['saude', 'Saúde'], ['estudo', 'Estudo / carreira'], ['pessoal', 'Pessoal']];
+const RITMO_CHIP = { 'no ritmo': 'ok', 'atrás do ritmo': 'aviso', atrasada: 'alerta', concluida: 'ok' };
+
+VIEWS.metas = async function () {
+  const ms = await call('metas.listar');
+  window._metas = ms;
+  const fmtV = (m, v) => m.unidade === 'R$' ? brl(v) : numBr(v, v % 1 ? 1 : 0) + (m.unidade ? ' ' + m.unidade : '');
+  $('#main').innerHTML = `${demoBanner()}<div class="row between wrap"><div><h1>Metas</h1><p class="sub">Defina onde quer chegar e até quando. Metas ligadas ao saldo, à carteira ou ao FGTS se atualizam sozinhas.</p></div><div class="row wrap"><button class="btn" onclick="revisaoMes()">${ic('calendar')}Revisão do mês</button><button class="btn pri" onclick="novaMeta()">+ Nova meta</button></div></div>
+    ${ms.length ? `<div class="grid g2">${ms.map(m => `<div class="card">
+      <div class="row between"><div><span class="muted tiny">${esc((TIPOS_META.find(t => t[0] === m.tipo) || [0, m.tipo])[1])}</span><h2 style="margin:0">${esc(m.titulo)}</h2></div><span class="num" style="font-size:22px;font-weight:800">${m.pct}%</span></div>
+      <div class="bar lg" style="margin:10px 0 6px"><i style="width:${m.pct}%;${m.pct >= 100 ? 'background:var(--green)' : ''}"></i></div>
+      <div class="row between small"><span>${fmtV(m, m.atual)} <span class="muted">de ${fmtV(m, m.alvo)}</span></span>${m.ritmo ? `<span class="chip ${RITMO_CHIP[m.ritmo.status] || ''}">${esc(m.ritmo.status)}</span>` : ''}</div>
+      <div class="muted small" style="margin-top:6px">${m.prazo ? 'Prazo ' + dBrY(m.prazo) + (m.ritmo && m.ritmo.meses > 0 && m.pct < 100 ? ` · faltam ${m.ritmo.meses} mês(es) · precisa de ${fmtV(m, m.ritmo.porMes)}/mês` : '') : 'Sem prazo'}${m.vinculo !== 'manual' ? ' · ' + ic('link', 'sm') + ' ' + esc((VINCULOS.find(v => v[0] === m.vinculo) || [0, m.vinculo])[1]).toLowerCase() : ''}</div>
+      ${m.ritmo && m.prazo ? `<div class="tiny muted">tempo decorrido ${Math.round(m.ritmo.tempoPct)}% · progresso ${m.pct}%</div>` : ''}
+      <div class="row" style="justify-content:flex-end;margin-top:8px">${m.vinculo === 'manual' ? `<button class="btn sm pri" onclick="atualizarMeta('${m.id}')">Atualizar valor</button>` : ''}<button class="btn sm ghost" onclick="novaMeta('${m.id}')" aria-label="editar">${ic('edit')}</button><button class="btn sm ghost danger" onclick="excluir('metas.excluir','${m.id}')" aria-label="excluir">${ic('trash')}</button></div></div>`).join('')}</div>`
+      : '<div class="card"><div class="empty">Nenhuma meta. Exemplos: reserva de emergência (6× despesas), entrada do apê, peso, curso.</div></div>'}`;
+};
+
+function novaMeta(id) {
+  const m = id ? (window._metas || []).find(x => x.id === id) : null;
+  form(m ? 'Editar meta' : 'Nova meta', [
+    { name: 'Titulo', label: 'Meta', value: m ? m.titulo : '', ph: 'Ex.: Entrada do apartamento' },
+    { name: 'Tipo', label: 'Tipo', type: 'select', value: m ? m.tipo : 'financeira', options: TIPOS_META },
+    { name: 'Alvo', label: 'Alvo', type: 'dec', value: m ? m.alvo : '', ph: 'ex.: 60000 ou 75 (kg)' },
+    { name: 'Inicial', label: 'Ponto de partida', type: 'dec', value: m ? m.inicial : 0, help: 'Para peso, o peso de hoje. Para dinheiro, normalmente 0.' },
+    { name: 'Atual', label: 'Valor atual', type: 'dec', value: m ? m.atual : 0 },
+    { name: 'Unidade', label: 'Unidade', value: m ? m.unidade : 'R$', ph: 'R$, kg, livros, horas…' },
+    { name: 'Prazo', label: 'Prazo', type: 'date', value: m ? m.prazo : '' },
+    { name: 'Vinculo', label: 'Atualizar automaticamente com', type: 'select', value: m ? m.vinculo : 'manual', options: VINCULOS }
+  ], async fd => { await run('metas.salvar', Object.assign({ ID: m ? m.id : undefined }, fd), 'Meta salva'); render(); });
+}
+function atualizarMeta(id) {
+  const m = (window._metas || []).find(x => x.id === id);
+  form('Atualizar: ' + m.titulo, [{ name: 'Atual', label: 'Valor atual' + (m.unidade ? ' (' + m.unidade + ')' : ''), type: 'dec', value: m.atual }],
+    async fd => { await run('metas.salvar', { ID: m.id, Titulo: m.titulo, Tipo: m.tipo, Alvo: m.alvo, Inicial: m.inicial, Atual: fd.Atual, Unidade: m.unidade, Prazo: m.prazo, Vinculo: m.vinculo }, 'Atualizada'); render(); });
+}
+
+/* ═══════════════ HÁBITOS & SAÚDE ═══════════════ */
+S.medida = 'peso';
+VIEWS.habitos = async function () {
+  const [hs, sd] = await Promise.all([call('habitos.listar'), call('saude.listar')]);
+  window._habitos = hs;
+  const feitos = hs.filter(h => h.feitoHoje).length;
+  const md = sd.medidas.find(x => x.tipo === S.medida) || sd.medidas[0];
+  if (md) S.medida = md.tipo;
+  $('#main').innerHTML = `${demoBanner()}<div class="row between wrap"><div><h1>Hábitos & saúde</h1><p class="sub">Marque com um toque. A sequência e a grade das últimas 16 semanas mostram a constância.</p></div><div class="row"><button class="btn" onclick="novaMedida()">+ Medida</button><button class="btn pri" onclick="novoHabito()">+ Hábito</button></div></div>
+    <div class="card"><div class="row between"><h2>Hoje</h2><span class="muted small">${feitos}/${hs.length} feitos</span></div>
+      ${hs.length ? hs.map(h => `<div class="hab" style="align-items:flex-start">
+        <button class="check ${h.feitoHoje ? 'on' : ''}" onclick="marcarHab('${h.id}', this)" aria-pressed="${h.feitoHoje}" aria-label="${esc(h.nome)}">${h.feitoHoje ? ic('check') : esc(h.icone)}</button>
+        <div class="grow"><div class="row between wrap"><b>${esc(h.nome)}</b><span class="small muted">${[h.sequencia ? ic('flame', 'sm') + ' ' + sequenciaTxt(h.sequencia, h.unidadeSequencia) : '', 'recorde ' + h.melhor, h.taxa30 + '% da meta em 30 dias', h.meta < 7 ? 'meta ' + h.meta + '×/semana' : ''].filter(Boolean).join(' · ')}</span></div>
+          <div class="scroll" style="margin-top:6px"><div class="heat" role="img" aria-label="${esc(h.nome)}: ${h.ultimos30} dias feitos nos últimos 30">${h.grade.map(c => `<i class="${c.feito ? 'on' : ''} ${c.futuro ? 'fut' : ''}" title="${dBrY(c.data)}${c.feito ? ' ✓' : ''}"></i>`).join('')}</div></div></div>
+        <div class="row"><button class="btn sm ghost" onclick="marcarDia('${h.id}')" title="marcar outro dia" aria-label="marcar outro dia">${ic('calendar')}</button><button class="btn sm ghost" onclick="novoHabito('${h.id}')" aria-label="editar">${ic('edit')}</button><button class="btn sm ghost danger" onclick="excluir('habitos.excluir','${h.id}','Excluir o hábito e o histórico?')" aria-label="excluir">${ic('trash')}</button></div></div>`).join('')
+        : '<div class="empty">Sugestões: 📚 Ler 20 min · 🏋️ Treinar · 💧 2 L de água · 😴 Dormir 7 h · 🧘 Meditar · 🚭 Sem cigarro.</div>'}</div>
+    <div class="grid g4">${sd.medidas.map(x => `<div class="card kpi" style="cursor:pointer;${x.tipo === S.medida ? 'border-color:var(--brand)' : ''}" onclick="S.medida='${x.tipo}';render()">
+      <span class="lbl">${x.icone} ${esc(x.nome)}</span><div class="val sm">${numBr(x.ultimo.valor, x.ultimo.valor % 1 ? 1 : 0)} <span class="small muted">${esc(x.unidade)}</span></div>
+      <div class="note">${x.media7 !== null ? 'média 7d ' + numBr(x.media7, 1) : ''}${x.tendencia ? ' · ' + (x.tendencia.porSemana > 0 ? '▲ ' : '▼ ') + numBr(Math.abs(x.tendencia.porSemana), 2) + '/sem' : ''}</div></div>`).join('') || '<div class="card" style="grid-column:1/-1"><div class="empty">Registre peso, sono, água, treino, passos, humor ou pressão. No Início dá para escrever “peso 78,4” ou “dormi 7h”.</div></div>'}</div>
+    ${md ? `<div class="card"><div class="row between"><h2>${md.icone} ${esc(md.nome)}</h2><span class="muted small">${md.tendencia ? `tendência ${md.tendencia.porSemana > 0 ? '+' : ''}${numBr(md.tendencia.porSemana, 2)} ${esc(md.unidade)}/semana · R² ${numBr(md.tendencia.r2, 2)}` : ''}</span></div><div id="g-med"></div></div>` : ''}
+    ${sd.recentes.length ? `<div class="card"><details><summary>Últimos registros</summary><table class="small" style="margin-top:8px">${sd.recentes.map(r => `<tr><td>${dBrY(r.Data)}</td><td>${(sd.tipos[r.Tipo] || {}).icone || ''} ${esc((sd.tipos[r.Tipo] || {}).nome || r.Tipo)}</td><td class="r num">${numBr(r.Valor, r.Valor % 1 ? 1 : 0)} ${esc((sd.tipos[r.Tipo] || {}).unidade || '')}</td><td class="r"><button class="btn sm ghost danger" onclick="excluir('saude.excluir','${r.ID}')" aria-label="excluir">${ic('trash')}</button></td></tr>`).join('')}</table></details></div>` : ''}`;
+  $('#main').insertAdjacentHTML('beforeend', '<div id="saude-extras"></div>');
+  pintaSaudeExtras();
+  if (md && md.pontos.length > 1) {
+    const mm = md.pontos.map((p, i, arr) => { const j = arr.slice(Math.max(0, i - 6), i + 1); return j.reduce((s, x) => s + x.valor, 0) / j.length; });
+    const series = [{ nome: md.nome, cor: 'var(--s1)', y: md.pontos.map(p => p.valor) }, { nome: 'Média de 7 registros', cor: 'var(--s2)', y: mm, dash: true }];
+    $('#g-med').insertAdjacentHTML('beforebegin', legenda(series));
+    chartLine($('#g-med'), { x: md.pontos.map(p => p.data), series, fmtY: v => numBr(v, 1), fmtX: dBr, tooltipX: dBrY, altura: 200 });
+  } else if (md) $('#g-med').innerHTML = '<div class="empty">Registre mais dias para ver a evolução.</div>';
+};
+
+function novoHabito(id) {
+  const h = id ? (window._habitos || []).find(x => x.id === id) : null;
+  form(h ? 'Editar hábito' : 'Novo hábito', [
+    { name: 'Nome', label: 'Hábito', value: h ? h.nome : '', ph: 'Ex.: Ler 20 minutos' },
+    { name: 'Icone', label: 'Ícone (emoji)', value: h ? h.icone : '✔️', list: ['📚', '🏋️', '💧', '😴', '🧘', '🚶', '🥗', '🚭', '💊', '✍️', '🎸', '🙏'] },
+    { name: 'MetaSemana', label: 'Vezes por semana', type: 'select', value: h ? h.meta : 7, options: [7, 6, 5, 4, 3, 2, 1].map(n => [n, n === 7 ? 'todo dia' : n + '× por semana']) }
+  ], async fd => { await run('habitos.salvar', Object.assign({ ID: h ? h.id : undefined }, fd), 'Hábito salvo'); render(); });
+}
+function marcarDia(id) {
+  form('Marcar outro dia', [{ name: 'Data', label: 'Dia', type: 'date', value: addDiaIso(hojeIso(), -1) }],
+    async fd => { await run('habitos.marcar', { ID: id, Data: fd.Data }, 'Alterado'); render(); }, '<p class="muted small" style="margin-top:0">Se o dia já estava marcado, desmarca.</p>', { okLabel: 'Marcar' });
+}
+function novaMedida() {
+  call('saude.listar').then(sd => form('Nova medida', [
+    { name: 'Tipo', label: 'O quê', type: 'select', value: S.medida, options: Object.keys(sd.tipos).map(k => [k, sd.tipos[k].icone + ' ' + sd.tipos[k].nome + (sd.tipos[k].unidade ? ' (' + sd.tipos[k].unidade + ')' : '')]) },
+    { name: 'Valor', label: 'Valor', type: 'dec', ph: 'ex.: 78,4' },
+    { name: 'Data', label: 'Dia', type: 'date', value: hojeIso() }
+  ], async fd => { await run('saude.salvar', fd, 'Registrado'); S.medida = fd.Tipo; render(); }));
+}
+
+/* ═══════════════ TAREFAS / COMPRAS ═══════════════ */
+const PRI = { alta: ['alerta', 'alta'], media: ['', 'média'], baixa: ['', 'baixa'] };
+const REPETIR = [['', 'não repete'], ['diaria', 'todo dia'], ['semanal', 'toda semana'], ['mensal', 'todo mês'], ['anual', 'todo ano']];
+
+VIEWS.tarefas = () => vItens('tarefas');
+VIEWS.compras = () => vItens('compras');
+
+async function vItens(modulo) {
+  const tar = modulo === 'tarefas';
+  const [itens, precos] = await Promise.all([call('itens.listar', { modulo }), tar ? Promise.resolve({}) : call('compras.precos')]);
+  window._itens = itens;
+  window._precos = precos;
+  // subtarefas logo abaixo da tarefa-mãe
+  const filhos = {};
+  itens.forEach(i => { if (i.Pai && itens.some(x => x.ID === i.Pai)) (filhos[i.Pai] = filhos[i.Pai] || []).push(i); });
+  const raiz = itens.filter(i => !(i.Pai && itens.some(x => x.ID === i.Pai)));
+  const feitos = itens.filter(i => i.Feito);
+  const hoje = hojeIso();
+  const totalCompra = feitos.reduce((s, i) => s + (i.Valor || 0), 0);
+  const totalLista = itens.reduce((s, i) => s + (i.Valor || 0), 0);
+  $('#main').innerHTML = `${demoBanner()}<h1>${tar ? 'Tarefas' : 'Compras'}</h1><p class="sub">${tar ? 'Prioridade, data e repetição. Tarefa que se repete pula para a próxima data quando você marca.' : 'Coloque o preço e, depois da compra, transforme os itens marcados num gasto do Financeiro. O preço de cada item fica guardado para comparar nas próximas compras.'}</p>
+    <div class="card"><form class="row wrap" id="add-item"><input name="t" class="inp grow" style="min-width:200px" placeholder="${tar ? 'Nova tarefa…' : 'Adicionar item… (vírgula separa vários)'}">
+      ${tar ? `<input name="d" type="date" class="inp" style="width:auto"><select name="p" class="inp" style="width:auto"><option value="">prioridade</option><option value="alta">alta</option><option value="media">média</option><option value="baixa">baixa</option></select><select name="r" class="inp" style="width:auto">${REPETIR.map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select>`
+        : '<input name="v" class="inp" style="width:110px" inputmode="decimal" placeholder="R$ (opcional)">'}<button class="btn pri">Adicionar</button></form>
+    <div class="list" style="margin-top:8px">${itens.length ? [].concat(...raiz.map(i => [i].concat(filhos[i.ID] || []))).map(i => {
+      const atrasada = tar && !i.Feito && i.Data && i.Data < hoje;
+      const sub = !!(i.Pai && filhos[i.Pai]);
+      const fs = filhos[i.ID] || [];
+      return `<div class="item ${sub ? 'subitem' : ''}"><input type="checkbox" ${i.Feito ? 'checked' : ''} onchange="alternaItem('${i.ID}','${modulo}')" style="width:20px;height:20px" aria-label="${esc(i.Titulo)}">
+        <div class="grow"><div class="row wrap"><span class="t" style="${i.Feito ? 'text-decoration:line-through;color:var(--muted)' : ''}">${esc(i.Titulo)}</span>${i.Prioridade === 'alta' ? '<span class="chip alerta">alta</span>' : i.Prioridade === 'baixa' ? '<span class="chip">baixa</span>' : ''}${i.Repetir ? `<span class="chip dica">${ic('repeat')} ${esc((REPETIR.find(r => r[0] === i.Repetir) || [0, i.Repetir])[1])}</span>` : ''}${fs.length ? `<span class="chip ${fs.every(f => f.Feito) ? 'ok' : ''}">${fs.filter(f => f.Feito).length}/${fs.length}</span>` : ''}${!tar && window._precos[chavePreco(i.Titulo)] ? precoTendencia(window._precos[chavePreco(i.Titulo)]) : ''}</div>
+          ${i.Data || i.Detalhe ? `<div class="muted small ${atrasada ? 'neg' : ''}">${i.Data ? (atrasada ? 'atrasada · ' : i.Data === hoje ? 'hoje · ' : '') + dBrY(i.Data) : ''}${i.Detalhe ? ' · ' + esc(i.Detalhe) : ''}</div>` : ''}</div>
+        ${!tar ? `<span class="num small" style="cursor:pointer" onclick="precoItem('${i.ID}')" title="preço">${i.Valor ? brl(i.Valor) : '<span class="muted">+ preço</span>'}</span>` : `${!sub ? `<button class="btn sm ghost" onclick="novaSubtarefa('${i.ID}')" title="subtarefa" aria-label="nova subtarefa">${ic('plus')}</button>` : ''}${i.Data && !i.Feito ? `<button class="btn sm ghost hide-m" onclick='eventoGoogle(${JSON.stringify({ titulo: i.Titulo, data: i.Data, descricao: i.Detalhe || '' }).replace(/'/g, '&#39;')})' title="pôr no Google Agenda" aria-label="pôr no Google Agenda">${ic('calendar')}</button>` : ''}<button class="btn sm ghost" onclick="editarItem('${i.ID}')" aria-label="editar">${ic('edit')}</button>`}
+        <button class="btn sm ghost danger" onclick="excluirItem('${i.ID}','${modulo}')" aria-label="excluir">${ic('trash')}</button></div>`;
+    }).join('') : '<div class="empty">Lista vazia.</div>'}</div>
+    ${!tar && totalLista ? `<div class="muted small" style="text-align:right;margin-top:6px">Total da lista: ${brl(totalLista)}</div>` : ''}
+    ${feitos.length ? `<div class="row wrap" style="justify-content:flex-end;margin-top:8px">${!tar ? `<button class="btn sm pri" onclick="comprasGasto(${totalCompra})">Virar gasto (${feitos.length} item(ns)${totalCompra ? ' · ' + brl(totalCompra) : ''})</button>` : ''}<button class="btn sm" onclick="limparFeitos('${modulo}')">Limpar ${feitos.length} concluído(s)</button></div>` : ''}</div>
+    ${!tar ? cardPrecos(precos) : ''}`;
+  $('#add-item').addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = e.target.elements;
+    const t = f.t.value.trim();
+    if (!t) return;
+    const nomes = tar ? [t] : t.split(',').map(x => x.trim()).filter(Boolean);
+    for (const n of nomes) await run('itens.salvar', { Modulo: modulo, Titulo: n, Data: f.d ? f.d.value : '', Prioridade: f.p ? f.p.value : '', Repetir: f.r ? f.r.value : '', Valor: f.v && nomes.length === 1 ? parseNum(f.v.value) : 0 });
+    vItens(modulo).then(() => $('#add-item input').focus());
+  });
+}
+async function alternaItem(id, m) { await run('itens.alternar', { ID: id }); vItens(m); }
+async function excluirItem(id, m) { await run('itens.excluir', { ID: id }); vItens(m); }
+async function limparFeitos(m) { await run('itens.limparFeitos', { modulo: m }); vItens(m); }
+function editarItem(id) {
+  const i = window._itens.find(x => x.ID === id);
+  form('Editar tarefa', [
+    { name: 'Titulo', label: 'Tarefa', value: i.Titulo },
+    { name: 'Detalhe', label: 'Detalhe', value: i.Detalhe },
+    { name: 'Data', label: 'Data', type: 'date', value: i.Data },
+    { name: 'Prioridade', label: 'Prioridade', type: 'select', value: i.Prioridade, options: [['', '—'], ['alta', 'alta'], ['media', 'média'], ['baixa', 'baixa']] },
+    { name: 'Repetir', label: 'Repetir', type: 'select', value: i.Repetir, options: REPETIR }
+  ], async fd => { await run('itens.salvar', Object.assign({ ID: id, Modulo: 'tarefas' }, fd), 'Salva'); render(); });
+}
+function precoItem(id) {
+  const i = window._itens.find(x => x.ID === id);
+  form('Preço: ' + i.Titulo, [{ name: 'Valor', label: 'Preço (R$)', type: 'money', value: i.Valor ? brlInput(i.Valor) : '' }],
+    async fd => { await run('itens.salvar', { ID: id, Modulo: 'compras', Valor: fd.Valor }); vItens('compras'); });
+}
+function comprasGasto(total) {
+  call('config').then(cfg => form('Lançar a compra como gasto', [
+    { name: 'Valor', label: 'Valor pago', type: 'money', value: total ? brlInput(total) : '', help: total ? 'Soma dos preços dos itens marcados — ajuste para o valor do cupom.' : 'Informe o total do cupom.' },
+    { name: 'Categoria', label: 'Categoria', value: 'Mercado', list: cfg.categorias },
+    { name: 'Data', label: 'Data', type: 'date', value: hojeIso() },
+    { name: 'Forma', label: 'Forma', type: 'select', value: 'Débito', options: ['Pix', 'Débito', 'Cartão de crédito', 'Dinheiro', 'Outro'] }
+  ], async fd => { const r = await run('itens.comprasGasto', fd); toast('Gasto lançado · ' + r.itens + ' item(ns) saíram da lista'); render(); }));
+}
+
+/* ═══════════════ AGENDA ═══════════════ */
+VIEWS.agenda = async function () {
+  const ag = await call('agenda', { dias: 60 });
+  const hoje = ag.hoje;
+  const grupos = {};
+  ag.itens.forEach(i => { (grupos[i.data] = grupos[i.data] || []).push(i); });
+  const amanha = addDiaIso(hoje, 1);
+  const nomeDia = d => d === hoje ? 'Hoje' : d === amanha ? 'Amanhã' : new Date(d + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'short' });
+  const entra = ag.itens.filter(i => i.valor > 0).reduce((s, i) => s + i.valor, 0), sai = ag.itens.filter(i => i.valor < 0).reduce((s, i) => s + i.valor, 0);
+  $('#main').innerHTML = `${demoBanner()}<div class="row between wrap"><h1>Agenda</h1><button class="btn pri" onclick="eventoGoogle()">${ic('calendar')}Evento no Google Agenda</button></div><p class="sub">Tudo que tem data, numa linha do tempo: contas, salário e vale previstos, 13º, férias, tarefas, documentos e metas${typeof google !== 'undefined' ? ' — e o seu Google Agenda' : ''}.</p>
+    <div class="grid g3" style="margin-bottom:14px"><div class="card kpi"><span class="lbl">Entra nos próximos 60 dias</span><div class="val sm pos">${brl(entra)}</div></div><div class="card kpi"><span class="lbl">Sai (contas em aberto)</span><div class="val sm neg">${brl(sai)}</div></div><div class="card kpi"><span class="lbl">Compromissos</span><div class="val sm">${ag.itens.filter(i => !i.valor).length}</div></div></div>
+    <div class="card">${Object.keys(grupos).length ? Object.keys(grupos).map(d => `<div class="agenda-dia"><div class="dd">${nomeDia(d)}${d < hoje ? ' (atrasado)' : ''}</div>
+      ${grupos[d].map(i => `<div class="row" style="padding:3px 0"><span style="width:22px;text-align:center">${i.icone}</span><span class="grow">${i.hora ? `<b class="num">${esc(i.hora)}</b> ` : ''}${esc(i.titulo)}${i.detalhe ? ` <span class="muted small">${esc(i.detalhe)}</span>` : ''}</span>${i.valor ? `<b class="num ${cls(i.valor)}">${i.valor > 0 ? '+' : ''}${brl(i.valor)}</b>` : ''}</div>`).join('')}</div>`).join('') : '<div class="empty">Nada nos próximos 60 dias.</div>'}</div>`;
+};
+
+/* ═══════════════ DOCUMENTOS ═══════════════ */
+const DOC_TIPOS = ['Documento pessoal', 'CNH', 'Veículo (IPVA/licenciamento)', 'Seguro', 'Garantia', 'Contrato', 'Saúde (exame/receita)', 'Assinatura anual', 'Outro'];
+const DOC_CHIP = { vencido: 'alerta', 'vence logo': 'aviso', ok: 'ok', 'sem validade': '' };
+VIEWS.documentos = async function () {
+  const ds = await call('docs.listar');
+  window._docs = ds;
+  $('#main').innerHTML = `${demoBanner()}<div class="row between wrap"><div><h1>Documentos & validades</h1><p class="sub">CNH, RG, seguro, garantia, IPVA, exames… O app avisa antes de vencer (nas dicas, na agenda e no alerta diário). Anexe a foto ou o PDF — fica numa pasta do seu Drive.</p></div><button class="btn pri" onclick="novoDoc()">+ Documento</button></div>
+    <div class="card">${ds.length ? `<div class="list">${ds.map(d => `<div class="item"><div class="grow"><div class="row wrap"><span class="t">${esc(d.Nome)}</span><span class="chip ${DOC_CHIP[d.status]}">${d.status === 'vence logo' ? 'vence em ' + d.dias + ' dia(s)' : d.status === 'vencido' ? 'vencido há ' + (-d.dias) + ' dia(s)' : d.status}</span></div>
+      <div class="muted small">${esc(d.Tipo)}${d.Validade ? ' · validade ' + dBrY(d.Validade) : ''}${d.Numero ? ' · nº ' + esc(d.Numero) : ''}${d.Obs ? ' · ' + esc(d.Obs) : ''}</div>
+      ${d.Anexo ? `<a class="anexo" href="${esc(d.Anexo)}" target="_blank" rel="noopener noreferrer">${ic('paperclip', 'sm')} ${esc(d.AnexoNome || 'anexo')}</a>` : ''}</div>
+      ${d.Anexo ? `<button class="btn sm ghost" onclick="if(confirm('Tirar o anexo? O arquivo vai para a lixeira do Drive.'))run('docs.anexo.remover',{ID:'${d.ID}'},'Anexo removido').then(render)" title="remover anexo" aria-label="remover anexo">${ic('x')}</button>` : ''}<button class="btn sm ghost" onclick="anexarDoc('${d.ID}')" title="${d.Anexo ? 'trocar o anexo' : 'anexar arquivo (vai para o seu Drive)'}" aria-label="anexar">${ic('paperclip')}</button>
+      <button class="btn sm ghost" onclick="novoDoc('${d.ID}')" aria-label="editar">${ic('edit')}</button><button class="btn sm ghost danger" onclick="excluir('docs.excluir','${d.ID}')" aria-label="excluir">${ic('trash')}</button></div>`).join('')}</div>` : '<div class="empty">Nenhum documento cadastrado.</div>'}</div>`;
+};
+function novoDoc(id) {
+  const d = id ? window._docs.find(x => x.ID === id) : {};
+  form(id ? 'Editar documento' : 'Novo documento', [
+    { name: 'Nome', label: 'Nome', value: d.Nome, ph: 'Ex.: CNH, Seguro do carro, Garantia da TV' },
+    { name: 'Tipo', label: 'Tipo', type: 'select', value: d.Tipo || 'Documento pessoal', options: DOC_TIPOS },
+    { name: 'Numero', label: 'Número (opcional)', value: d.Numero },
+    { name: 'Validade', label: 'Validade', type: 'date', value: d.Validade },
+    { name: 'AvisoDias', label: 'Avisar com quantos dias de antecedência', type: 'number', value: d.AvisoDias || 30 },
+    { name: 'Obs', label: 'Observação', value: d.Obs }
+  ], async fd => { await run('docs.salvar', Object.assign({ ID: d.ID }, fd), 'Salvo'); render(); });
+}
+
+/* ═══════════════ NOTAS ═══════════════ */
+S.notaQ = '';
+VIEWS.notas = async function () {
+  const ns = await call('notas.listar', { q: S.notaQ });
+  window._notas = ns;
+  $('#main').innerHTML = `${demoBanner()}<div class="row between wrap"><div><h1>Notas</h1><p class="sub">Anotações rápidas, listas, senhas de Wi-Fi da família, ideias soltas. Use #tags para agrupar. Aceita Markdown: # título, **negrito**, listas, - [ ] caixas.</p></div><button class="btn pri" onclick="novaNota()">+ Nota</button></div>
+    <form class="cmdbar" onsubmit="event.preventDefault();S.notaQ=this.q.value;render()"><input name="q" placeholder="Buscar nas notas…" value="${esc(S.notaQ)}"><button class="btn">Buscar</button></form>
+    ${ns.length ? `<div class="grid g3">${ns.map(n => `<div class="card" style="cursor:pointer" onclick="novaNota('${n.ID}')"><div class="row between"><b>${n.Fixada ? ic('pin', 'sm') + ' ' : ''}${esc(n.Titulo)}</b><span class="tiny muted">${esc(String(n.AtualizadoEm).slice(0, 10).split('-').reverse().join('/'))}</span></div>
+      <div class="md small nota-card" style="margin-top:6px">${mdHtml(n.Texto.length > 600 ? n.Texto.slice(0, 600) + '…' : n.Texto)}</div>
+      ${n.Tags ? `<div style="margin-top:8px">${n.Tags.split(/[\s,]+/).filter(Boolean).map(t => `<span class="chip" style="margin-right:4px">#${esc(t.replace(/^#/, ''))}</span>`).join('')}</div>` : ''}</div>`).join('')}</div>`
+      : `<div class="card"><div class="empty">${S.notaQ ? 'Nada encontrado.' : 'Nenhuma nota. No Início, escreva “nota: …” para anotar rápido.'}</div></div>`}`;
+};
+function novaNota(id) {
+  const n = id ? window._notas.find(x => x.ID === id) : {};
+  form(id ? 'Nota' : 'Nova nota', [
+    { name: 'Titulo', label: 'Título', value: n.Titulo },
+    { name: 'Texto', label: 'Texto (Markdown)', type: 'textarea', rows: 12, value: n.Texto, ph: '# Título\n- item\n- [ ] a fazer\n**importante**' },
+    { html: '<div class="md nota-previa" hidden></div>' },
+    { name: 'Tags', label: 'Tags', value: n.Tags, ph: 'casa, carro, trabalho' },
+    { name: 'Fixada', label: 'Fixar no topo', type: 'checkbox', value: n.Fixada }
+  ], async fd => { await run('notas.salvar', Object.assign({ ID: n.ID }, fd), 'Nota salva'); render(); }, `<div class="row" style="justify-content:flex-end;margin:-6px 0 6px"><button type="button" class="btn sm" onclick="previaNota(this)">${ic('book')}Prévia</button></div>`,
+  { wide: true, extraBtn: id ? `<button type="button" class="btn danger" style="margin-right:auto" onclick="this.closest('.modal-bg').remove();excluir('notas.excluir','${id}')">Excluir</button>` : '' });
+}
+
+/* ═══════════════ ASSISTENTE ═══════════════ */
+VIEWS.assistente = async function () {
+  const p = await call('painel');
+  $('#main').innerHTML = `${demoBanner()}<div class="row" style="gap:14px;margin-bottom:6px"><div style="width:72px;height:72px" class="lumi-svg">${lumiSvg()}</div><div><h1>Lumi, seu assistente</h1><p class="sub" style="margin:0">Escreva do jeito que falaria. Se for um lançamento, ele registra na hora (com desfazer); se for pergunta, responde com os seus dados.</p></div></div><div style="height:14px"></div>
+    <div class="grid g2" style="grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)">
+      <div class="card"><div class="chat" id="chat"></div>
+        <form class="row" id="ask" style="margin-top:12px"><input name="q" class="inp grow" placeholder="“gastei 42 no mercado” · “quanto vou receber dia 30?”" autocomplete="off"><button class="btn pri">Enviar</button></form>
+        <div class="row wrap" style="margin-top:10px;gap:6px">${['Quanto vou receber este mês?', 'Consigo adiantar o cartão?', 'Onde estou gastando mais?', 'Minha carteira está melhor que o CDI?'].map(q => `<button class="chip" style="border:0;cursor:pointer" onclick="perguntarIa(this.textContent, true)">${q}</button>`).join('')}</div></div>
+      <div><div class="card"><h2>O que dá para escrever</h2><table class="small"><tbody>
+        ${[['paguei 120 de luz', 'paga a conta “luz” (ou lança gasto)'], ['gastei 35 no uber ontem', 'gasto em Transporte, data de ontem'], ['recebi 300 de freela', 'receita recebida'], ['conta internet 99,90 dia 15', 'nova conta a pagar'], ['comprar: leite, pão, café', 'itens na lista de compras'], ['lembrar de renovar CNH sexta', 'tarefa com data'], ['peso 78,4 · dormi 7h · bebi 2l · treinei 40 min', 'saúde'], ['li hoje · fiz meditar', 'marca o hábito'], ['ponto 21:50 06:57', 'batidas de hoje no ponto'], ['ideia: … · nota: …', 'guarda e avalia']]
+          .map(([a, b]) => `<tr><td><code>${esc(a)}</code></td><td class="muted">${esc(b)}</td></tr>`).join('')}</tbody></table></div>
+      <div class="card"><h2>O que os seus dados dizem agora</h2>${p.insights.slice(0, 6).map(i => `<div class="tip"><span class="chip ${i.nivel}">${NIVEL[i.nivel] || i.nivel}</span><div><b>${esc(i.titulo)}</b><p>${esc(i.texto)}</p></div></div>`).join('')}</div>
+      <div id="ass-extras"></div></div>
+    </div>`;
+  pintaChat();
+  pintaAssistenteExtras();
+  $('#ask').addEventListener('submit', async e => {
+    e.preventDefault();
+    const q = e.target.elements.q.value.trim();
+    if (!q) return;
+    e.target.elements.q.value = '';
+    enviarChat(q);
+  });
+};
+/** Conversa (tela do Assistente e balão do Lumi): primeiro tenta como lançamento, senão é pergunta. */
+async function enviarChat(q) {
+  S.chat.push({ de: 'me', txt: q });
+  pintaChat();
+  let r = null;
+  try { r = await call('cmd.executar', { texto: q }); } catch (err) { r = null; }
+  if (r && r.entendeu) {
+    S.chat.push({ de: r.ok ? 'ok' : 'ai', txt: (r.ok ? '✓ ' : '') + r.resumo, desfazer: r.ok ? r.desfazer : null });
+    pintaChat();
+    if (r.ok && window.Lumi) Lumi.reagir('feliz');
+    if (r.ok && S.view !== 'assistente') render();
+    return;
+  }
+  return perguntarIa(q);
+}
+function pintaChat() {
+  const c = $('#chat');
+  if (c) {
+    c.innerHTML = S.chat.length ? S.chat.map((m, k) => `<div class="bubble ${m.de}${m.txt === '…' ? ' digitando' : ''}">${m.txt === '…' ? '' : esc(m.txt)}${m.desfazer && m.desfazer.length ? ` <button class="btn sm ghost" onclick="desfazerChat(${k})">desfazer</button>` : ''}</div>`).join('') : '<div class="muted small">Comece com um lançamento ou uma pergunta.</div>';
+    c.scrollTop = c.scrollHeight;
+  }
+  if (window.Lumi) Lumi.pintar();
+}
+async function desfazerChat(k) {
+  const m = S.chat[k];
+  await run('cmd.desfazer', { desfazer: m.desfazer }, 'Desfeito');
+  m.desfazer = null; m.txt += ' (desfeito)';
+  pintaChat();
+}
+async function perguntarIa(q, empurrar) {
+  if (empurrar) S.chat.push({ de: 'me', txt: q });
+  S.chat.push({ de: 'ai', txt: '…' });
+  pintaChat();
+  try { const r = await call('ia.perguntar', { pergunta: q }); S.chat[S.chat.length - 1].txt = r.resposta; if (window.Lumi) Lumi.modo('fala', 1600); }
+  catch (err) { S.chat[S.chat.length - 1].txt = 'Erro: ' + (err.message || err); if (window.Lumi) Lumi.reagir('triste'); }
+  pintaChat();
+}
+
+/* ═══════════════ MÓDULOS & BACKUP ═══════════════ */
+const MOD_IC = { financeiro: 'wallet', salario: 'clock', investimentos: 'trending-up', mercado: 'activity', planos: 'compass', ideias: 'bulb', metas: 'target', saude: 'heart', tarefas: 'check-square', compras: 'cart', agenda: 'calendar', documentos: 'file', notas: 'sticky', assistente: 'sparkles' };
+VIEWS.modulos = async function () {
+  const p = await call('painel');
+  const ST = { ativo: 'Ativo', basico: 'Básico', planejado: 'Planejado' };
+  const ir = { financeiro: 'financeiro', salario: 'salario', investimentos: 'investimentos', mercado: 'mercado', planos: 'planos', ideias: 'ideias', metas: 'metas', saude: 'habitos', tarefas: 'tarefas', compras: 'compras', agenda: 'agenda', documentos: 'documentos', notas: 'notas', assistente: 'assistente' };
+  $('#main').innerHTML = `${demoBanner()}<h1>Módulos & backup</h1><p class="sub">O mapa do Life: o que cada parte faz e o que pode vir depois.</p>
+    <div class="grid g2">
+      <div class="card"><h2>Backup dos dados</h2><div class="muted small">Baixe tudo num arquivo .json ou restaure um backup (também importa o arquivo gerado da planilha antiga).</div>
+        <div class="row wrap" style="margin-top:10px"><button class="btn" onclick="exportarBackup()">Baixar backup</button><button class="btn pri" onclick="importarBackup()">Importar arquivo…</button></div></div>
+      ${rotinaCard()}
+    </div>
+    <div class="grid g3">${p.modulos.map(m => `<div class="card mod" style="cursor:pointer" onclick="go('${ir[m.id] || 'inicio'}')"><div class="row between"><div class="row"><span class="mod-ic">${ic(MOD_IC[m.id] || 'grid')}</span><b style="font-size:15.5px">${esc(m.nome)}</b></div><span class="chip ${m.status}">${ST[m.status]}</span></div>
+      <div class="muted small">${esc(m.resumo)}</div>${m.proximos && m.proximos.length ? `<div class="small"><b>Ideias para depois</b><ul>${m.proximos.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}</div>`).join('')}</div>`;
+  carregaRotina();
+};
+
+async function exportarBackup() {
+  const b = await call('backup.exportar');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(b, null, 1)], { type: 'application/json' }));
+  a.download = 'life-backup-' + hojeIso() + '.json';
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
+function importarBackup() {
+  const inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = '.json,application/json';
+  inp.onchange = async () => {
+    const file = inp.files[0];
+    if (!file) return;
+    let b;
+    try { b = JSON.parse(await file.text()); } catch (e) { toast('Arquivo não é JSON', true); return; }
+    if (!b || b.formato !== 'life-backup') { toast('Arquivo não é um backup do Life', true); return; }
+    const resumo = Object.keys(b.tabelas || {}).map(t => t + ': ' + (b.tabelas[t] || []).length).join(', ');
+    let subst = false;
+    if (b.modoSugerido === 'mesclar') {
+      // arquivo gerado pelos importadores de planilha: só soma ao que já existe (reimportar atualiza, não duplica)
+      if (!confirm('Mesclar com os seus dados?\n\n' + resumo + '\n\nNada do que você já lançou é apagado; importar de novo atualiza em vez de duplicar.')) return;
+    } else {
+      subst = confirm('Importar ' + resumo + '?\n\nOK = SUBSTITUIR as tabelas que estão no arquivo (apaga o que existe nelas).\nCancelar = escolher mesclar.');
+      if (!subst && !confirm('Mesclar com os dados atuais? (mesmo ID é substituído, o resto é somado)')) return;
+    }
+    const r = await run('backup.importar', { backup: b, modo: subst ? 'substituir' : 'mesclar' }, 'Backup importado');
+    if (r) render();
+  };
+  inp.click();
+}
+
+</script>

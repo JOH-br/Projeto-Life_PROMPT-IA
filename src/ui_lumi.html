@@ -1,0 +1,415 @@
+<style>
+  /* ═══════════════ Lumi: o assistente (personagem 3D) ═══════════════ */
+  .lumi { position: fixed; right: 22px; bottom: 18px; z-index: 45; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; pointer-events: none; }
+  .lumi > * { pointer-events: auto; }
+  .lumi.escondido .lumi-corpo, .lumi.escondido .lumi-bolha { display: none; }
+  .lumi-corpo { position: relative; width: 112px; height: 112px; border: 0; background: transparent; padding: 0; cursor: pointer; border-radius: 50%; animation: lumiEntra .7s var(--spring) both; -webkit-tap-highlight-color: transparent; }
+  .lumi-corpo:focus-visible { outline: 3px solid var(--brand); outline-offset: -6px; }
+  .lumi-corpo canvas, .lumi-corpo .lumi-svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .lumi-corpo::before { content: ''; position: absolute; left: 18%; right: 18%; bottom: 6%; height: 16%; border-radius: 50%; background: radial-gradient(closest-side, var(--brand-soft), transparent); filter: blur(4px); }
+  .lumi-nome { position: absolute; right: 100%; top: 50%; transform: translate(-6px, -50%); background: var(--card); border: 1px solid var(--line); border-radius: 99px; padding: 3px 10px; font-size: 12px; font-weight: 700; white-space: nowrap; opacity: 0; transition: opacity .2s, transform .2s; pointer-events: none; box-shadow: var(--sh-1); }
+  .lumi-corpo:hover .lumi-nome { opacity: 1; transform: translate(-10px, -50%); }
+  .lumi-bolha { position: relative; max-width: 300px; background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: 18px 18px 6px 18px; padding: 12px 34px 12px 14px; box-shadow: var(--sh-2); font-size: 14px; line-height: 1.45; margin-right: 46px; animation: bolhaIn .35s var(--spring) both; cursor: pointer; }
+  .lumi-bolha[hidden] { display: none; }
+  .lumi-bolha .lumi-x { position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; border-radius: 8px; border: 0; background: transparent; color: var(--muted); cursor: pointer; display: grid; place-items: center; }
+  .lumi-bolha .lumi-x:hover { background: var(--card-2); }
+  .lumi-bolha .lumi-acoes { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  .lumi-aba { display: none; position: fixed; right: 0; bottom: 120px; z-index: 45; border: 1px solid var(--line); border-right: 0; background: var(--card); border-radius: 14px 0 0 14px; padding: 8px 8px 8px 10px; cursor: pointer; box-shadow: var(--sh-2); }
+  .lumi-aba svg { width: 30px; height: 30px; display: block; }
+  .lumi.escondido ~ .lumi-aba { display: block; }
+  .lumi-chat { position: fixed; right: 22px; bottom: 140px; z-index: 46; width: min(400px, calc(100vw - 24px)); height: min(580px, calc(100vh - 170px)); background: var(--card); border: 1px solid var(--line); border-radius: 22px; box-shadow: var(--sh-3); display: flex; flex-direction: column; overflow: hidden; animation: pop .3s var(--ease) both; transform-origin: bottom right; }
+  .lumi-chat[hidden] { display: none; }
+  .lumi-chat header { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); background: var(--grad-soft); }
+  .lumi-chat header .av { width: 42px; height: 42px; flex: none; }
+  .lumi-chat header b { font: 700 15px var(--font-h); display: block; }
+  .lumi-chat header small { color: var(--muted); font-size: 12px; display: flex; align-items: center; gap: 5px; }
+  .lumi-chat header small::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+  .lumi-chat.pensando header small::before { background: var(--amber); animation: piscar 1s infinite; }
+  .lumi-chat .chat { flex: 1; max-height: none; padding: 14px; }
+  .lumi-chat .sug { display: flex; gap: 6px; overflow-x: auto; padding: 0 14px 8px; scrollbar-width: none; }
+  .lumi-chat .sug::-webkit-scrollbar { display: none; }
+  .lumi-chat form { display: flex; gap: 8px; padding: 10px 12px 12px; border-top: 1px solid var(--line); }
+  .lumi-chat form input { flex: 1; min-width: 0; }
+  @keyframes lumiEntra { from { opacity: 0; transform: translateY(30px) scale(.6); } to { opacity: 1; transform: none; } }
+  @keyframes bolhaIn { from { opacity: 0; transform: translateY(8px) scale(.92); transform-origin: bottom right; } to { opacity: 1; transform: none; } }
+  /* versão SVG (sem WebGL ou enquanto o 3D carrega) */
+  .lumi-svg svg { width: 100%; height: 100%; overflow: visible; }
+  .lumi-svg .l-tudo { animation: lBob 3s ease-in-out infinite; transform-origin: 60px 100px; }
+  .lumi-svg .l-olho { animation: lPisca 4.2s infinite; transform-box: fill-box; transform-origin: center; }
+  .lumi-svg .l-broto { animation: lBroto 2.6s ease-in-out infinite; transform-origin: 60px 30px; }
+  .lumi-svg .l-braco-d { transform-origin: 90px 62px; }
+  .lumi-svg.feliz .l-tudo { animation: lPulo .9s var(--spring); }
+  .lumi-svg.triste .l-tudo { animation: lNao .7s ease-in-out; }
+  .lumi-svg.pensa .l-tudo { animation: lPensa 1.4s ease-in-out infinite; }
+  .lumi-svg.acena .l-braco-d, .lumi-svg.feliz .l-braco-d { animation: lAcena .45s ease-in-out 3; }
+  .lumi-svg.dorme .l-olho { animation: none; transform: scaleY(.12); }
+  @keyframes lBob { 50% { transform: translateY(-4px) scale(1.01, .99); } }
+  @keyframes lPisca { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
+  @keyframes lBroto { 50% { transform: rotate(8deg); } }
+  @keyframes lPulo { 35% { transform: translateY(-22px) scale(.95, 1.06); } 70% { transform: translateY(0) scale(1.06, .94); } }
+  @keyframes lNao { 20%, 60% { transform: rotate(-6deg); } 40%, 80% { transform: rotate(6deg); } }
+  @keyframes lPensa { 50% { transform: rotate(-7deg) translateY(-2px); } }
+  @keyframes lAcena { 50% { transform: rotate(-40deg); } }
+  @media (max-width: 760px) {
+    .lumi { right: 10px; bottom: calc(86px + env(safe-area-inset-bottom)); }
+    .lumi-corpo { width: 78px; height: 78px; }
+    .lumi-bolha { max-width: calc(100vw - 110px); margin-right: 30px; font-size: 13.5px; }
+    .lumi-chat { right: 8px; left: 8px; width: auto; bottom: calc(176px + env(safe-area-inset-bottom)); height: calc(100vh - 250px); }
+    .lumi-aba { bottom: 170px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .lumi-svg * { animation: none !important; } }
+</style>
+<div id="lumi" class="lumi" aria-live="polite">
+  <div class="lumi-bolha" hidden><div class="lumi-txt"></div><div class="lumi-acoes"></div><button class="lumi-x" aria-label="fechar"></button></div>
+  <button class="lumi-corpo" aria-label="Lumi, seu assistente: abrir conversa"><span class="lumi-nome">Lumi</span><div class="lumi-svg"></div><canvas hidden></canvas></button>
+</div>
+<button class="lumi-aba" aria-label="Mostrar o Lumi" onclick="Lumi.alternar()"></button>
+<section id="lumi-chat" class="lumi-chat" hidden aria-label="Conversa com o Lumi">
+  <header><div class="av"></div><div class="grow"><b>Lumi</b><small>pronto para ajudar</small></div><button class="btn ghost sm" data-fechar aria-label="fechar conversa"></button></header>
+  <div class="chat" id="lumi-msgs"></div>
+  <div class="sug"></div>
+  <form><input class="inp" name="q" placeholder="“gastei 42 no mercado” · “quanto vou receber?”" autocomplete="off" aria-label="Mensagem para o Lumi"><button class="btn pri" aria-label="enviar"></button></form>
+</section>
+<script>
+/**
+ * Lumi — personagem próprio do Life: um bichinho redondo com um broto na cabeça.
+ * 3D com Three.js (WebGL, carregado sob demanda); sem WebGL, a versão SVG anima com CSS.
+ * Humores: idle (respira, pisca, segue o mouse), feliz (pula e gira), triste (balança a cabeça),
+ * pensa (enquanto o servidor responde), acena, fala (boca mexe enquanto o balão escreve), dorme (parado há 2 min).
+ */
+let LUMI_SEQ = 0;
+function lumiSvg(cls) {
+  const k = ++LUMI_SEQ;
+  return `<svg viewBox="0 0 120 120" class="${cls || ''}" aria-hidden="true"><defs>
+    <radialGradient id="lc${k}" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#7cf0e0"/><stop offset=".45" stop-color="#22c7b5"/><stop offset="1" stop-color="#0b8fb0"/></radialGradient>
+    <radialGradient id="lb${k}" cx=".4" cy=".3" r=".8"><stop offset="0" stop-color="#2fd3c0"/><stop offset="1" stop-color="#0d8a8f"/></radialGradient></defs>
+    <ellipse cx="60" cy="110" rx="28" ry="4.5" fill="#000" opacity=".14"/>
+    <g class="l-tudo">
+      <ellipse cx="46" cy="101" rx="10" ry="5.5" fill="#0f766e"/><ellipse cx="74" cy="101" rx="10" ry="5.5" fill="#0f766e"/>
+      <ellipse cx="25" cy="72" rx="7.5" ry="12" transform="rotate(22 25 72)" fill="url(#lb${k})"/>
+      <g class="l-braco-d"><ellipse cx="95" cy="72" rx="7.5" ry="12" transform="rotate(-22 95 72)" fill="url(#lb${k})"/></g>
+      <g class="l-broto"><path d="M60 31 Q60 24 61 18" stroke="#16a34a" stroke-width="3" fill="none" stroke-linecap="round"/>
+        <path d="M60.5 22 C53 12 45 14 43.5 18.5 C48 24 56 25 60.5 22Z" fill="#4ade80"/><path d="M61 19 C66 9 76 9.5 78 13 C75 19 67 21.5 61 19Z" fill="#22c55e"/></g>
+      <ellipse cx="60" cy="64" rx="38" ry="36" fill="url(#lc${k})"/>
+      <ellipse cx="60" cy="80" rx="21" ry="14" fill="#e6fffa" opacity=".92"/>
+      <ellipse cx="45" cy="44" rx="10" ry="5.5" fill="#fff" opacity=".35" transform="rotate(-28 45 44)"/>
+      <g class="l-olho"><ellipse cx="47" cy="60" rx="8" ry="9.5" fill="#fff"/><circle cx="48.5" cy="61.5" r="5" fill="#0f172a"/><circle cx="50.5" cy="59" r="1.7" fill="#fff"/></g>
+      <g class="l-olho"><ellipse cx="73" cy="60" rx="8" ry="9.5" fill="#fff"/><circle cx="74.5" cy="61.5" r="5" fill="#0f172a"/><circle cx="76.5" cy="59" r="1.7" fill="#fff"/></g>
+      <ellipse cx="35" cy="72" rx="5.5" ry="3.2" fill="#fb7185" opacity=".55"/><ellipse cx="85" cy="72" rx="5.5" ry="3.2" fill="#fb7185" opacity=".55"/>
+      <path d="M54 73.5 Q60 79 66 73.5" stroke="#0f172a" stroke-width="2.3" fill="none" stroke-linecap="round"/>
+    </g></svg>`;
+}
+
+const Lumi = (function () {
+  const raiz = document.getElementById('lumi');
+  const corpo = raiz.querySelector('.lumi-corpo');
+  const svgBox = raiz.querySelector('.lumi-svg');
+  const canvas = raiz.querySelector('canvas');
+  const bolha = raiz.querySelector('.lumi-bolha');
+  const bolhaTxt = bolha.querySelector('.lumi-txt');
+  const bolhaAcoes = bolha.querySelector('.lumi-acoes');
+  const chat = document.getElementById('lumi-chat');
+  const calmo = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const st = { modo: 'idle', desde: 0, ate: 0, lookX: 0, lookY: 0, alvoX: 0, alvoY: 0, ultimoMouse: 0, ultimaAcao: Date.now(), falando: false, carregando: false, tresD: null };
+  let tBolha = null, tEscreve = null, tCarrega = null;
+
+  svgBox.innerHTML = lumiSvg();
+  bolha.querySelector('.lumi-x').innerHTML = ic('x', 'sm');
+  document.querySelector('.lumi-aba').innerHTML = lumiSvg();
+  chat.querySelector('.av').innerHTML = lumiSvg();
+  chat.querySelector('[data-fechar]').innerHTML = ic('x');
+  chat.querySelector('form button').innerHTML = ic('send');
+  const sp = document.getElementById('sp-lumi');
+  if (sp) sp.innerHTML = lumiSvg('acena');
+  try { if (localStorage.getItem('life-lumi') === 'off') raiz.classList.add('escondido'); } catch (e) { /* */ }
+
+  /* ── humor ── */
+  function modo(m, ms) {
+    st.modo = m; st.desde = performance.now() / 1000; st.ate = ms ? Date.now() + ms : 0;
+    svgBox.className = 'lumi-svg ' + (m === 'idle' ? '' : m);
+  }
+  function tick() {
+    if (st.ate && Date.now() > st.ate) modo(st.carregando ? 'pensa' : st.falando ? 'fala' : 'idle');
+    if (st.modo === 'idle' && Date.now() - st.ultimaAcao > 120000) modo('dorme');
+  }
+  setInterval(tick, 250);
+  const acordar = () => { st.ultimaAcao = Date.now(); if (st.modo === 'dorme') modo('feliz', 900); };
+  ['pointerdown', 'keydown'].forEach(ev => window.addEventListener(ev, acordar, { passive: true }));
+  window.addEventListener('pointermove', e => {
+    st.ultimoMouse = Date.now(); st.ultimaAcao = Date.now();
+    if (st.modo === 'dorme') modo('idle');
+    const r = corpo.getBoundingClientRect();
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    st.alvoX = Math.max(-1, Math.min(1, (e.clientX - cx) / 500));
+    st.alvoY = Math.max(-1, Math.min(1, (cy - e.clientY) / 400));
+  }, { passive: true });
+
+  /* ── balão ── */
+  function dizer(texto, opts) {
+    opts = opts || {};
+    if (raiz.classList.contains('escondido') || !chat.hidden) return;
+    clearTimeout(tBolha); clearInterval(tEscreve);
+    bolha.hidden = false;
+    bolhaAcoes.innerHTML = '';
+    (opts.acoes || []).forEach(a => {
+      const b = document.createElement('button');
+      b.className = 'btn sm' + (a.pri ? ' pri' : '');
+      b.textContent = a.label;
+      b.onclick = ev => { ev.stopPropagation(); calar(); a.fn(); };
+      bolhaAcoes.appendChild(b);
+    });
+    let i = 0;
+    st.falando = true;
+    if (st.modo !== 'feliz' && st.modo !== 'acena') modo('fala');
+    if (calmo) { bolhaTxt.textContent = texto; i = texto.length; }
+    tEscreve = setInterval(() => {
+      i += 2; bolhaTxt.textContent = texto.slice(0, i);
+      if (i >= texto.length) { clearInterval(tEscreve); st.falando = false; if (st.modo === 'fala') modo('idle'); }
+    }, 24);
+    tBolha = setTimeout(calar, opts.ms || Math.max(6000, texto.length * 70));
+  }
+  function calar() { clearTimeout(tBolha); clearInterval(tEscreve); bolha.hidden = true; st.falando = false; if (st.modo === 'fala') modo('idle'); }
+  bolha.addEventListener('click', e => { if (e.target.closest('.lumi-x')) { calar(); return; } calar(); abrirChat(); });
+
+  /* ── conversa ── */
+  const SUG = ['Quanto vou receber este mês?', 'Onde estou gastando mais?', 'Vale amortizar meu empréstimo?', 'Consigo adiantar uma conta?'];
+  chat.querySelector('.sug').innerHTML = SUG.map(q => `<button class="chip" type="button">${esc(q)}</button>`).join('');
+  chat.querySelector('.sug').addEventListener('click', e => { const b = e.target.closest('.chip'); if (b) enviar(b.textContent); });
+  chat.querySelector('[data-fechar]').addEventListener('click', fecharChat);
+  chat.querySelector('form').addEventListener('submit', e => {
+    e.preventDefault();
+    const q = e.target.elements.q.value.trim();
+    if (!q) return;
+    e.target.elements.q.value = '';
+    enviar(q);
+  });
+  function pintar() {
+    const c = document.getElementById('lumi-msgs');
+    c.innerHTML = S.chat.length ? S.chat.map((m, k) => `<div class="bubble ${m.de}${m.txt === '…' ? ' digitando' : ''}">${m.txt === '…' ? '' : esc(m.txt)}${m.desfazer && m.desfazer.length ? ` <button class="btn sm ghost" onclick="desfazerChat(${k})">desfazer</button>` : ''}</div>`).join('')
+      : `<div class="bubble ai">Oi! Eu sou o Lumi. Escreva do jeito que falaria: “paguei 120 de luz” vira lançamento na hora (com desfazer); pergunta eu respondo com os seus números.</div>`;
+    c.scrollTop = c.scrollHeight;
+    chat.classList.toggle('pensando', S.chat.some(m => m.txt === '…'));
+  }
+  function abrirChat() { calar(); chat.hidden = false; pintar(); modo('acena', 1400); setTimeout(() => chat.querySelector('input').focus(), 60); }
+  function fecharChat() { chat.hidden = true; }
+  async function enviar(q) {
+    if (typeof enviarChat === 'function') return enviarChat(q);
+  }
+  function perguntar(q) { abrirChat(); if (typeof perguntarIa === 'function') perguntarIa(q, true); }
+  corpo.addEventListener('click', () => { if (chat.hidden) abrirChat(); else fecharChat(); });
+
+  /* ── dicas por tela (uma vez por dia em cada tela) ── */
+  const DICAS = {
+    financeiro: 'Na aba Crédito dá para cadastrar empréstimo, financiamento ou consórcio e simular amortização antes de pagar.',
+    salario: 'Mudou a jornada ou fez hora extra? Use o simulador “e se eu fizer X horas extras” e o banco de horas manual.',
+    investimentos: 'Ligue a rotina diária: eu tiro a foto da carteira todo dia e aviso quando algo sai do normal.',
+    mercado: 'A nota é uma leitura do momento, não previsão. O backtest mostra quando ela funcionou de verdade.',
+    planos: 'Antes de assinar, compare consórcio, financiamento e juntar dinheiro na aba de consórcio.',
+    metas: 'Metas financeiras andam sozinhas com o saldo, a carteira ou o FGTS. Faça a revisão do mês comigo!',
+    habitos: 'Um toque no ícone marca o hábito de hoje. A chama mostra a sequência.',
+    ideias: 'Escreva a ideia do jeito que vier: eu avalio custo, tempo e risco com os seus números e posso virar plano + metas.',
+    compras: 'Ao marcar um item com preço, eu guardo o histórico para você ver se está pagando mais caro.'
+  };
+  function jaViu(chave) {
+    const k = 'life-lumi-viu-' + chave, hoje = hojeLocal();
+    try { if (localStorage.getItem(k) === hoje) return true; localStorage.setItem(k, hoje); } catch (e) { /* */ }
+    return false;
+  }
+  function tela(v) {
+    if (raiz.classList.contains('escondido')) return;
+    if (v === 'inicio') { setTimeout(saudar, 900); return; }
+    if (DICAS[v] && !jaViu(v)) setTimeout(() => { if (S.view === v) dizer(DICAS[v]); }, 1400);
+  }
+  async function saudar() {
+    if (jaViu('inicio')) return;
+    let p = null;
+    try { p = await call('painel'); } catch (e) { return; }
+    const h = new Date().getHours();
+    const ola = h < 5 ? 'Boa madrugada' : h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
+    const venc = (p.proximas || []).filter(c => c.status === 'vencida');
+    const alerta = (p.insights || []).find(i => i.nivel === 'alerta') || (p.insights || []).find(i => i.nivel === 'aviso');
+    modo('acena', 1600);
+    if (venc.length) dizer(`${ola}! Tem ${venc.length} conta${venc.length > 1 ? 's' : ''} vencida${venc.length > 1 ? 's' : ''} (${brl(venc.reduce((s, c) => s + c.restante, 0))}). Quer resolver agora?`, { acoes: [{ label: 'Ver contas', pri: true, fn: () => { S.finTab = 'contas'; go('financeiro'); } }] });
+    else if (alerta) dizer(`${ola}! ${alerta.titulo}. ${alerta.texto}`);
+    else dizer(`${ola}! Está tudo em ordem por aqui. Se precisar, é só me chamar.`);
+  }
+
+  /* ── 3D ── */
+  function temWebgl() { try { const c = document.createElement('canvas'); return !!(window.WebGLRenderingContext && (c.getContext('webgl') || c.getContext('experimental-webgl'))); } catch (e) { return false; } }
+  function carregarThree() {
+    if (window.THREE) return Promise.resolve();
+    return new Promise((res, rej) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';
+      s.async = true; s.onload = () => (window.THREE ? res() : rej(new Error('sem THREE'))); s.onerror = rej;
+      document.head.appendChild(s);
+      setTimeout(() => rej(new Error('tempo')), 8000);
+    });
+  }
+
+  function montar3D() {
+    const T = THREE;
+    const renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' });
+    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    const cena = new T.Scene();
+    const cam = new T.PerspectiveCamera(28, 1, 0.1, 50);
+    cam.position.set(0, 0.3, 7.4); cam.lookAt(0, 0.05, 0);
+    cena.add(new T.HemisphereLight(0xffffff, 0x2a4a5a, 0.85));
+    const key = new T.DirectionalLight(0xffffff, 0.95); key.position.set(3, 4, 5); cena.add(key);
+    const rim = new T.DirectionalLight(0x99f6e4, 0.9); rim.position.set(-3, 2.5, -4); cena.add(rim);
+    const fill = new T.DirectionalLight(0x93c5fd, 0.35); fill.position.set(-4, -1, 3); cena.add(fill);
+
+    const mat = (cor, o) => new T.MeshStandardMaterial(Object.assign({ color: cor, roughness: 0.45, metalness: 0 }, o || {}));
+    const esfera = (r, ws, hs) => new T.SphereGeometry(r, ws || 32, hs || 24);
+    const malha = (g, m, pos, esc, rot) => { const x = new T.Mesh(g, m); if (pos) x.position.set(pos[0], pos[1], pos[2]); if (esc) x.scale.set(esc[0], esc[1], esc[2]); if (rot) x.rotation.set(rot[0], rot[1], rot[2]); return x; };
+
+    const tudo = new T.Group(); cena.add(tudo);
+    const corpoG = new T.Group(); tudo.add(corpoG);
+    // corpo com degradê (turquesa embaixo → azul-céu em cima), acabamento de brinquedo envernizado
+    const gCorpo = esfera(1, 64, 48);
+    const cores = [], ca = new T.Color(0x0b8c8f), cb = new T.Color(0x34d3bf), cc = new T.Color(0x38bdf8), tmp = new T.Color();
+    const pos = gCorpo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const y = pos.getY(i), x = pos.getX(i);
+      const k = Math.max(0, Math.min(1, (y + 1) / 2));
+      tmp.copy(ca).lerp(cb, Math.pow(k, 0.8)); tmp.lerp(cc, Math.max(0, (x + y) * 0.12));
+      cores.push(tmp.r, tmp.g, tmp.b);
+    }
+    gCorpo.setAttribute('color', new T.Float32BufferAttribute(cores, 3));
+    const corpoMat = T.MeshPhysicalMaterial ? new T.MeshPhysicalMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.32, clearcoat: 0.7, clearcoatRoughness: 0.25 }) : mat(0xffffff, { vertexColors: true });
+    const bola = malha(gCorpo, corpoMat, null, [1, 0.94, 0.92]); corpoG.add(bola);
+    corpoG.add(malha(esfera(1, 40, 28), mat(0xd7fbf3, { roughness: 0.55 }), [0, -0.44, 0.5], [0.5, 0.38, 0.4]));
+    // olhos
+    const olhos = [], pupilas = [];
+    const brancoMat = mat(0xffffff, { roughness: 0.15 }), pupMat = mat(0x0f172a, { roughness: 0.2 }), brilhoMat = new T.MeshBasicMaterial({ color: 0xffffff });
+    [-1, 1].forEach(s => {
+      const g = new T.Group(); g.position.set(s * 0.3, 0.2, 0.81); corpoG.add(g);
+      g.add(malha(esfera(0.22), brancoMat, [0, 0, 0], [1, 1.2, 0.6]));
+      const p = new T.Group(); g.add(p);
+      p.add(malha(esfera(0.14), pupMat, [0, -0.02, 0.09], [1, 1.12, 0.5]));
+      p.add(malha(esfera(0.045, 12, 8), brilhoMat, [0.05, 0.06, 0.18]));
+      p.add(malha(esfera(0.022, 8, 6), brilhoMat, [-0.04, -0.07, 0.17]));
+      olhos.push(g); pupilas.push(p);
+    });
+    // bochechas
+    const bochMat = new T.MeshBasicMaterial({ color: 0xfb7185, transparent: true, opacity: 0.5 });
+    [-1, 1].forEach(s => corpoG.add(malha(esfera(0.12, 16, 12), bochMat, [s * 0.56, -0.05, 0.74], [1, 0.62, 0.25], [0, s * 0.62, 0])));
+    // boca: sorriso (meio toro) e boca aberta (fala)
+    const bocaMat = mat(0x0f172a, { roughness: 0.4 });
+    const sorriso = malha(new T.TorusGeometry(0.11, 0.028, 10, 28, Math.PI), bocaMat, [0, -0.08, 0.91], null, [0, 0, Math.PI]); corpoG.add(sorriso);
+    const bocaO = malha(esfera(0.1, 20, 14), mat(0x7f1d1d, { roughness: 0.6 }), [0, -0.15, 0.88], [1, 0.6, 0.4]); bocaO.visible = false; corpoG.add(bocaO);
+    // broto na cabeça
+    const broto = new T.Group(); broto.position.set(0, 0.9, 0); corpoG.add(broto);
+    const verde = mat(0x22c55e, { roughness: 0.5 }), verdeC = mat(0x4ade80, { roughness: 0.5 });
+    broto.add(malha(new T.CylinderGeometry(0.025, 0.035, 0.34, 10), mat(0x16a34a), [0, 0.15, 0]));
+    broto.add(malha(esfera(1, 24, 16), verdeC, [-0.17, 0.34, 0], [0.21, 0.07, 0.12], [0, 0, 0.5]));
+    broto.add(malha(esfera(1, 24, 16), verde, [0.17, 0.38, 0], [0.23, 0.075, 0.13], [0, 0, -0.6]));
+    // braços (giram no ombro) e pés
+    const bracoMat = mat(0x17b3a3, { roughness: 0.35 });
+    const bracos = [-1, 1].map(s => { const g = new T.Group(); g.position.set(s * 0.86, -0.12, 0.1); g.add(malha(esfera(1, 20, 14), bracoMat, [s * 0.1, -0.22, 0], [0.16, 0.27, 0.16])); corpoG.add(g); return g; });
+    const peMat = mat(0x0f766e, { roughness: 0.5 });
+    [-1, 1].forEach(s => tudo.add(malha(esfera(1, 20, 14), peMat, [s * 0.4, -0.93, 0.22], [0.24, 0.13, 0.3])));
+    // sombra macia
+    const sc = document.createElement('canvas'); sc.width = sc.height = 64;
+    const sx = sc.getContext('2d'); const gr = sx.createRadialGradient(32, 32, 2, 32, 32, 32); gr.addColorStop(0, 'rgba(0,0,0,.35)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); sx.fillStyle = gr; sx.fillRect(0, 0, 64, 64);
+    const sombra = malha(new T.PlaneGeometry(1.9, 1.9), new T.MeshBasicMaterial({ map: new T.CanvasTexture(sc), transparent: true, depthWrite: false }), [0, -1.08, 0.1], null, [-Math.PI / 2, 0, 0]);
+    cena.add(sombra);
+
+    let proxPisca = 1.5, piscaEm = -1, w = 0;
+    const ajustar = () => { const r = canvas.getBoundingClientRect(); const nw = Math.round(r.width); if (nw && nw !== w) { w = nw; renderer.setSize(nw, nw, false); } };
+    const bell = (x, d) => (x < 0 || x > d ? 0 : Math.sin(x / d * Math.PI));
+    let ultimo = performance.now() / 1000, rodando = true;
+    function quadro() {
+      if (!rodando) return;
+      requestAnimationFrame(quadro);
+      if (document.hidden || raiz.classList.contains('escondido')) return;
+      ajustar();
+      const t = performance.now() / 1000, dt = Math.min(0.05, t - ultimo); ultimo = t;
+      const p = t - st.desde, A = calmo ? 0 : 1;
+      // olhar: segue o mouse; sem mouse há 4 s, passeia o olhar
+      if (Date.now() - st.ultimoMouse > 4000) { st.alvoX = Math.sin(t * 0.37) * 0.5; st.alvoY = Math.sin(t * 0.23) * 0.25; }
+      st.lookX += (st.alvoX - st.lookX) * Math.min(1, dt * 5); st.lookY += (st.alvoY - st.lookY) * Math.min(1, dt * 5);
+      const respira = Math.sin(t * 2.2) * A;
+      tudo.position.y = respira * 0.05; tudo.rotation.set(0, 0, 0); corpoG.scale.set(1 + respira * 0.012, 1 - respira * 0.015, 1);
+      corpoG.rotation.set(-st.lookY * 0.28, st.lookX * 0.5, 0);
+      broto.rotation.set(0, 0, Math.sin(t * 1.6) * 0.12 * A);
+      bracos[0].rotation.z = -0.25 - Math.sin(t * 2.2) * 0.06 * A; bracos[1].rotation.z = 0.25 + Math.sin(t * 2.2) * 0.06 * A;
+      let olhoY = 1, olhoX = 1;
+      pupilas.forEach(pp => { pp.position.x = st.lookX * 0.06; pp.position.y = st.lookY * 0.05; });
+      sorriso.visible = true; bocaO.visible = false; sorriso.rotation.z = Math.PI; sorriso.scale.set(1, 1, 1);
+      // piscar
+      if (t > proxPisca) { piscaEm = t; proxPisca = t + 2.4 + Math.random() * 3.2; }
+      olhoY = 1 - 0.92 * bell(t - piscaEm, 0.16);
+      const m = st.modo;
+      if (m === 'feliz') {
+        const k = Math.min(1, p / 1.1);
+        tudo.position.y += Math.abs(Math.sin(k * Math.PI * 2)) * 0.5 * (1 - k) * A;
+        tudo.rotation.y = k * Math.PI * 2 * A;
+        olhoY = 0.4; sorriso.scale.set(1.35, 1.35, 1.35);
+        bracos[0].rotation.z = -2.2 - Math.sin(t * 14) * 0.25 * A; bracos[1].rotation.z = 2.2 + Math.sin(t * 14) * 0.25 * A;
+      } else if (m === 'triste') {
+        const k = Math.min(1, p / 1.3);
+        corpoG.rotation.y = Math.sin(k * Math.PI * 6) * 0.3 * (1 - k) * A;
+        olhoY = 0.7; sorriso.rotation.z = 0; sorriso.position.y = -0.2; broto.rotation.z = 0.5;
+        pupilas.forEach(pp => { pp.position.y = -0.05; });
+      } else if (m === 'pensa') {
+        tudo.rotation.z = 0.12 + Math.sin(t * 2) * 0.03 * A;
+        pupilas.forEach(pp => { pp.position.x = 0.06; pp.position.y = 0.07; });
+        broto.rotation.y = t * 7 * A;
+        bracos[1].rotation.z = 2.5; bracos[1].position.x = 0.7;
+        sorriso.scale.set(0.6, 0.6, 0.6);
+      } else if (m === 'acena') {
+        bracos[1].rotation.z = 2.4 + Math.sin(t * 13) * 0.4 * A;
+        sorriso.scale.set(1.2, 1.2, 1.2);
+      } else if (m === 'fala') {
+        sorriso.visible = false; bocaO.visible = true; bocaO.scale.y = 0.25 + Math.abs(Math.sin(t * 17)) * 0.5;
+      } else if (m === 'dorme') {
+        olhoY = 0.1; corpoG.rotation.x = 0.15; tudo.position.y = Math.sin(t * 1.1) * 0.03; broto.rotation.z = 0.35;
+        sorriso.scale.set(0.7, 0.7, 0.7);
+      }
+      if (m !== 'pensa') bracos[1].position.x = 0.86;
+      if (m !== 'triste') sorriso.position.y = -0.08;
+      olhos.forEach(o => o.scale.set(olhoX, Math.max(0.06, olhoY), 1));
+      sombra.scale.setScalar(1 - (tudo.position.y) * 0.5);
+      sombra.material.opacity = 1 - Math.max(0, tudo.position.y) * 0.8;
+      renderer.render(cena, cam);
+    }
+    canvas.hidden = false;
+    svgBox.style.opacity = '0';
+    requestAnimationFrame(quadro);
+    return { parar: () => { rodando = false; } };
+  }
+
+  function iniciar3D() {
+    if (calmo || !temWebgl() || window.LIFE_SEM_3D) return;
+    carregarThree().then(() => {
+      try { st.tresD = montar3D(); } catch (e) { canvas.hidden = true; svgBox.style.opacity = '1'; }
+    }).catch(() => { /* fica a versão SVG */ });
+  }
+
+  function alternar() {
+    const fora = !raiz.classList.contains('escondido');
+    raiz.classList.toggle('escondido', fora);
+    try { localStorage.setItem('life-lumi', fora ? 'off' : 'on'); } catch (e) { /* */ }
+    if (fora) { calar(); fecharChat(); } else { modo('acena', 1500); dizer('Voltei! Estou aqui no canto se precisar.'); }
+  }
+  function reagir(tipo) {
+    if (tipo === 'feliz') modo('feliz', 1200);
+    else if (tipo === 'triste') modo('triste', 1400);
+  }
+  function carregando(on) {
+    st.carregando = on;
+    clearTimeout(tCarrega);
+    if (on) tCarrega = setTimeout(() => { if (st.carregando && (st.modo === 'idle' || st.modo === 'dorme')) modo('pensa'); }, 350);
+    else if (st.modo === 'pensa') modo('idle');
+  }
+  function splashFim() { setTimeout(() => modo('acena', 1600), 300); }
+
+  setTimeout(iniciar3D, 300);
+  setTimeout(() => { if (typeof fecharSplash === 'function') fecharSplash(); }, 15000);   // rede lenta: não prende na abertura
+  return { dizer, calar, modo, reagir, carregando, tela, splashFim, alternar, abrirChat, fecharChat, perguntar, pintar, tema: () => {} };
+})();
+window.Lumi = Lumi;
+
+render();
+</script>

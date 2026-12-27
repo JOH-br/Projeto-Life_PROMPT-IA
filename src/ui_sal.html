@@ -1,0 +1,451 @@
+<script>
+/* ═══════════════ SALÁRIO & PONTO ═══════════════ */
+let SAL = null;
+VIEWS.salario = async function () {
+  if (!S.comp) { const p = await call('painel'); S.comp = p.comp; S.hoje = p.hoje; }
+  const tab = S.salTab;
+  $('#main').innerHTML = `${demoBanner()}<div class="row between wrap" style="margin-bottom:14px"><h1>Salário & benefícios</h1>${tab === 'folha' || tab === 'he' ? monthNav() : ''}</div>
+    ${tabs([['folha', 'Holerite & ponto', 'receipt'], ['he', 'Se eu fizer horas extras', 'zap'], ['beneficios', '13º · Férias · FGTS · Rescisão', 'gift']], tab, 'salTab')}
+    <div id="sal"><div class="loading">Calculando…</div></div>`;
+  if (tab === 'beneficios') return vBeneficios();
+  if (tab === 'he') return vSimHE();
+  SAL = await call('salario.calcular', { comp: S.comp });
+  const f = SAL.folha;
+  $('#sal').innerHTML = `
+    <div id="sal-resumo"></div>
+    <div class="grid g2">
+      <div class="card" id="sal-holerite"></div>
+      <div class="card" id="sal-calib"></div>
+    </div>
+    <div class="card"><div class="row between wrap"><h2>Ponto · ${dBr(f.periodo.inicio)} a ${dBr(f.periodo.fim)}</h2><div class="row"><button class="btn sm" onclick="importarEspelho()">${ic('upload')}Espelho (PDF/CSV)</button><button class="btn sm" onclick="importarPonto()">Colar várias linhas</button></div></div>
+      <p class="muted small" style="margin-top:0">Digite as batidas separadas por espaço (ex.: <code>21:50 06:57</code>)${SAL.config.intervaloAutoMin ? ` — com só entrada e saída, o intervalo de ${SAL.config.intervaloAutoMin} min sai sozinho` : ''}. <b>Horas</b> é a hora absoluta do dia: quando preenchida, vale ela e não as batidas (para corrigir erro do RH). Dias sem batida são previstos com a jornada normal${jornadaVigenteTxt()}.Abono paga a jornada do dia.</p>
+      <div class="scroll"><table class="ponto"><thead><tr><th>Dia</th><th>Tipo</th><th>Batidas</th><th>Horas</th><th class="r">Trab.</th><th class="r">HE</th>${SAL.config.bancoHoras ? '<th class="r">Banco</th>' : ''}<th class="r hide-m">Not.</th><th class="r hide-m">${SAL.config.bancoHoras ? 'Falta' : 'Atraso'}</th></tr></thead><tbody id="ponto-body"></tbody></table></div>
+    </div>
+    <div class="card"><details ${S.salCfgAberta ? 'open' : ''} ontoggle="S.salCfgAberta=this.open"><summary>Configuração do cálculo (salário, jornada, percentuais, impostos)</summary><div id="sal-cfg" style="margin-top:14px"></div></details></div>`;
+  pintaSalario();
+  pintaPonto();
+  pintaConfigSalario();
+};
+
+function pintaSalario() {
+  const f = SAL.folha;
+  const c = SAL.calibracao;
+  $('#sal-resumo').innerHTML = `<div class="grid g4" style="margin-bottom:14px">
+    <div class="card kpi"><span class="lbl">Líquido previsto</span><div class="val">${brl(f.liquidoAjustado)}</div><div class="note">${f.fatorCalibracao !== 1 ? `com ajuste ×${f.fatorCalibracao} · sem ajuste ${brl(f.liquido)}` : 'bruto ' + brl(f.totalProventos)}</div></div>
+    <div class="card kpi"><span class="lbl">Vale (adiantamento)</span><div class="val">${brl(f.adiantamento)}</div><div class="note">${f.adiantamento ? 'em ' + dBrY(f.dataAdiantamento) + ' ' + DIAS[new Date(f.dataAdiantamento + 'T12:00').getDay()] : 'não configurado'}</div></div>
+    <div class="card kpi"><span class="lbl">Saldo no pagamento</span><div class="val">${brl(f.saldoAReceber)}</div><div class="note">em ${dBrY(f.dataPagamento)} ${DIAS[new Date(f.dataPagamento + 'T12:00').getDay()]}</div></div>
+    <div class="card kpi"><span class="lbl">${f.bancoHoras ? 'Banco de horas' : 'Horas extras'}</span><div class="val ${f.bancoHoras && f.bancoHoras.saldo < 0 ? 'neg' : ''}">${f.bancoHoras ? (f.bancoHoras.saldo > 0 ? '+' : '') + fmtMin(f.bancoHoras.saldo) : fmtMin(f.totais.he + f.totais.he100)}</div><div class="note">${f.bancoHoras ? 'saldo até ' + dBrY(f.periodo.fim) + ' · no mês ' + sinalMin(f.bancoHoras.mes) + ' · ' : ''}${f.totais.diasRegistrados} dias lançados · ${f.totais.diasPrevistos} previstos${f.diasFerias ? ' · ' + f.diasFerias + ' de férias' : ''}</div>${f.bancoHoras ? '<button class="btn sm" style="margin-top:6px" onclick="ajustarBanco()">± Ajustar banco</button>' : ''}</div></div>
+    ${f.bancoHoras && f.bancoHoras.ajustes.length ? `<div class="card" style="margin-bottom:14px"><div class="row between wrap"><h2 style="margin:0">Banco de horas · ${compNome(f.comp)}</h2><span class="muted small">pelos dias ${sinalMin(f.bancoHoras.dias)} · ajustes ${sinalMin(f.bancoHoras.ajuste)} · <b>no mês ${sinalMin(f.bancoHoras.mes)}</b></span></div>
+      <table style="margin-top:8px"><tbody>${f.bancoHoras.ajustes.map(a => `<tr><td class="num ${a.min < 0 ? 'neg' : 'pos'}" style="width:90px"><b>${sinalMin(a.min)}</b></td><td>${esc(a.obs || 'Ajuste manual')}</td><td class="muted small hide-m">lançado em ${dBrY(a.em || '')}</td><td class="r"><button class="btn sm ghost danger" onclick="excluirAjusteBanco('${esc(a.id)}')" aria-label="excluir ajuste">${ic('x')}</button></td></tr>`).join('')}</tbody></table></div>` : ''}
+    <div class="row wrap" style="margin-bottom:14px"><button class="btn pri" onclick="lancarPrevisao()">Lançar como receita prevista</button><span class="muted small">Cria/atualiza o vale e o salário em Receitas — entram no saldo projetado.</span></div>`;
+  const xPont = r => r.pontual ? ` <button class="btn sm ghost danger" style="padding:0 6px" onclick="excluirLancamentoMes('${esc(r.lancId)}')" aria-label="excluir lançamento do mês">${ic('x')}</button>` : '';
+  $('#sal-holerite').innerHTML = `<div class="row between wrap"><h2 style="margin:0">Holerite estimado · ${compNome(f.comp)}</h2><button class="btn sm" onclick="novoLancamentoMes()">+ Desconto/provento do mês</button></div>
+    <table style="margin-top:8px"><thead><tr><th>Rubrica</th><th class="r">Ref.</th><th class="r">Valor</th></tr></thead><tbody>
+    ${f.proventos.map(r => `<tr><td>${esc(r.nome)}${r.pontual ? ' <span class="chip dica">pontual</span>' : ''}</td><td class="r muted small">${esc(r.ref)}</td><td class="r num">${brl(r.valor)}${xPont(r)}</td></tr>`).join('')}
+    ${f.descontos.map(r => `<tr><td>${esc(r.nome)}${r.pontual ? ' <span class="chip aviso">pontual</span>' : ''}</td><td class="r muted small">${esc(r.ref)}</td><td class="r num neg">−${brl(r.valor)}${xPont(r)}</td></tr>`).join('')}
+    <tr><td><b>Líquido</b></td><td></td><td class="r num"><b>${brl(f.liquido)}</b></td></tr></tbody></table>
+    <p class="muted small">${f.horasSalario !== null && f.horasSalario !== undefined ? 'Salário proporcional: ' + fmtMin(f.horasSalario) + ' de ' + fmtMin(f.totais.aCumprir) + ' h a cumprir · ' : ''}${SAL.config.variaveisMesSeguinte ? 'HE e noturno são do ponto do mês anterior · ' : ''}${f.parcial ? 'tem dias previstos (sem batida) · ' : ''}Valor-hora ${brl(f.valorHora)} · DSR ${f.totais.diasDsr} domingos/feriados ÷ ${f.totais.diasUteis} dias úteis · INSS/IRRF ${esc(SAL.config.inss.vigencia)}${f.irrf.usouSimplificado ? ' · IR com desconto simplificado' : ''}${f.irrf.reducao ? ' · redução da Lei 15.270 ' + brl(f.irrf.reducao) : ''}.</p>`;
+  const TH = SAL.tiposHolerite || {};
+  const curto = { mensal: 'Mensal', '13-1': '13º 1ª', '13-2': '13º 2ª', ferias: 'Férias' };
+  $('#sal-calib').innerHTML = `<div class="row between"><h2>Comparação com o RH</h2><button class="btn sm" onclick="novoHolerite()">+ Holerite real</button></div>
+    ${SAL.historico.length ? `${c.meses ? `<div class="grid g3"><div class="kpi"><span class="lbl">Acerto médio (mensal)</span><div class="val sm">${String(c.acertoPct).replace('.', ',')}%</div></div>
+      <div class="kpi"><span class="lbl">Erro médio</span><div class="val sm">${c.erroMedioPct > 0 ? '+' : ''}${String(c.erroMedioPct).replace('.', ',')}%</div><div class="note">${c.erroMedioPct > 0 ? 'calcula a mais' : 'calcula a menos'}</div></div>
+      <div class="kpi"><span class="lbl">Meses comparados</span><div class="val sm">${c.meses}</div><div class="note">o calculado é refeito a cada abertura</div></div></div>` : ''}
+      <div class="scroll"><table style="margin-top:10px"><thead><tr><th>Mês</th><th>Tipo</th><th class="r">Calculado</th><th class="r">RH</th><th class="r">Diferença</th><th></th></tr></thead><tbody>
+      ${SAL.historico.map(h => {
+        const dif = h.LiquidoCalculado ? h.LiquidoCalculado - h.LiquidoRH : null;
+        const pc = dif !== null ? dif / h.LiquidoRH * 100 : null;
+        const forte = pc !== null && Math.abs(pc) >= 2;
+        return `<tr><td class="num">${h.Competencia}</td><td>${esc(curto[h.Tipo] || h.Tipo)}${h.Obs ? ` <span class="muted small" title="${esc(h.Obs)}">· ${esc(h.Obs.slice(0, 24))}</span>` : ''}</td>
+          <td class="r num">${h.LiquidoCalculado ? brl(h.LiquidoCalculado) : `<span class="muted small" title="${esc(h.aviso || '')}">—</span>`}</td><td class="r num">${brl(h.LiquidoRH)}</td>
+          <td class="r num ${forte ? (dif > 0 ? 'neg' : 'pos') : ''}">${dif === null ? '' : (dif > 0 ? '+' : '') + brl(dif) + ' <span class="muted small">' + (pc > 0 ? '+' : '') + numBr(pc, 1) + '%</span>'}</td>
+          <td class="r"><button class="btn sm ghost danger" onclick="excluir('salario.holerite.excluir','${h.ID}')" aria-label="excluir">${ic('trash')}</button></td></tr>`; }).join('')}</tbody></table></div>
+      <p class="muted small">Diferença positiva = o app calcula a mais que o RH. Se for um desconto pontual (consignado CLT, coparticipação, farmácia), lance em <b>+ Desconto/provento do mês</b> no mês certo e a linha se ajusta sozinha. 13º e férias comparam com o que o app calcula para eles.</p>`
+    : `<p class="muted">Opcional. Lance o líquido real do RH (mensal, 13º ou férias) para ver a diferença. Descontos pontuais do mês (consignado, coparticipação) você lança no holerite estimado, e o cálculo já sai com eles.</p>`}`;
+}
+
+function pintaPonto() {
+  const f = SAL.folha;
+  const tipos = SAL.tiposDia;
+  $('#ponto-body').innerHTML = f.dias.map(d => {
+    const desc = (d.descanso || !d.jornada) && d.previsto;
+    return `<tr class="${desc ? 'desc' : ''} ${d.previsto ? 'prev' : ''}" data-d="${d.data}">
+      <td class="num"><b>${dBr(d.data)}</b> <span class="muted">${DIAS[d.diaSemana]}</span>${d.feriado ? ' <span class="chip aviso">feriado</span>' : ''}${d.ferias ? ' <span class="chip dica">férias</span>' : ''}</td>
+      <td><select onchange="salvaDia('${d.data}')" ${d.ferias ? 'disabled title="Dia de férias registradas (aba Benefícios)"' : ''}>${Object.keys(tipos).map(t => `<option value="${t}" ${(d.previsto ? (d.feriado ? 'feriado' : 'normal') : d.tipo) === t ? 'selected' : ''}>${tipos[t]}</option>`).join('')}</select></td>
+      <td class="marc"><input value="${esc(d.previsto || d.ferias ? '' : d.marcacoes)}" placeholder="${d.ferias ? 'férias' : d.preAdmissao ? 'antes da admissão' : d.descanso ? 'descanso' : (d.jornada ? 'jornada ' + fmtMin(d.jornada) : 'sem jornada')}" onchange="salvaDia('${d.data}')" inputmode="numeric" ${d.ferias ? 'disabled' : ''} aria-label="batidas de ${dBr(d.data)}"></td>
+      <td class="hrs"><input value="${esc(d.horas || '')}" placeholder="—" onchange="salvaDia('${d.data}')" inputmode="numeric" ${d.ferias ? 'disabled' : ''} aria-label="horas absolutas de ${dBr(d.data)}"></td>
+      ${celulasPonto(d)}</tr>`;
+  }).join('');
+}
+
+/** Colunas calculadas de um dia do ponto (reusadas ao salvar só aquela linha). */
+function celulasPonto(d) {
+  const bh = SAL.config.bancoHoras;
+  return `<td class="r num" data-c="trab">${d.trabalhado ? fmtMin(d.trabalhado) : ''}</td>
+      <td class="r num" data-c="he">${d.he + d.he100 ? '<b>' + fmtMin(d.he + d.he100) + '</b>' + (d.he100 ? ' <span class="muted small">100%</span>' : '') : ''}</td>
+      ${bh ? `<td class="r num ${d.bh < 0 ? 'neg' : ''}" data-c="bh">${d.bh ? (d.bh > 0 ? '+' : '') + fmtMin(d.bh) : ''}</td>` : ''}
+      <td class="r num hide-m" data-c="not">${d.noturno ? fmtMin(d.noturno) : ''}</td>
+      <td class="r num hide-m ${d.atraso || d.falta ? 'neg' : ''}" data-c="atr">${d.falta ? 'falta' : d.atraso ? fmtMin(d.atraso) : ''}${d.alerta ? ` <span title="${esc(d.alerta)}" style="color:var(--amber)">${ic('alert', 'sm')}</span>` : ''}</td>`;
+}
+
+async function salvaDia(data) {
+  const tr = document.querySelector(`tr[data-d="${data}"]`);
+  const payload = { Data: data, Tipo: tr.querySelector('select').value, Marcacoes: tr.querySelector('td.marc input').value, Horas: tr.querySelector('td.hrs input').value };
+  await run('ponto.salvar', payload);
+  SAL = await call('salario.calcular', { comp: S.comp });
+  pintaSalario();
+  const d = SAL.folha.dias.find(x => x.data === data);
+  if (d) {
+    tr.classList.toggle('prev', d.previsto);
+    tr.querySelector('td.marc input').value = d.previsto ? '' : d.marcacoes;
+    tr.querySelector('td.hrs input').value = d.horas || '';
+    tr.querySelectorAll('td[data-c]').forEach(td => td.remove());
+    tr.insertAdjacentHTML('beforeend', celulasPonto(d));
+  }
+}
+
+function importarPonto() {
+  form('Colar batidas', [{ name: 'texto', label: 'Uma linha por dia', type: 'textarea', rows: 10,
+    ph: '01/12/2026 21:50 06:57\n02/12/2026 21:48 07:02\n03/12/2026 folga',
+    help: 'Aceita dd/mm/aaaa ou aaaa-mm-dd. Palavras: folga, falta, abono, atestado, ferias, feriado, compensado, quitacao 3:16. Horas absolutas: h=8:25. Dá para colar direto da planilha.' }],
+    async fd => { const r = await run('ponto.importar', fd); toast(r.importados + ' dia(s) importado(s)' + (r.erros.length ? ' · ' + r.erros.length + ' linha(s) ignorada(s)' : '')); render(); });
+}
+
+async function lancarPrevisao() { await run('salario.previsao', { comp: S.comp }, 'Previsão lançada em Receitas'); }
+
+function novoHolerite() {
+  const TH = SAL.tiposHolerite || { mensal: 'Mensal' };
+  form('Holerite real do RH', [
+    { name: 'Tipo', label: 'Tipo', type: 'select', options: Object.keys(TH).map(k => [k, TH[k]]), value: 'mensal' },
+    { name: 'Competencia', label: 'Mês (competência; no 13º e nas férias, o mês do pagamento)', type: 'month', value: compAdd(S.comp, -1) },
+    { name: 'LiquidoRH', label: 'Líquido do holerite (mensal: soma vale + pagamento)', type: 'money' },
+    { name: 'BrutoRH', label: 'Total de proventos (opcional)', type: 'money' },
+    { name: 'Obs', label: 'Observação' }
+  ], async fd => { await run('salario.holerite.salvar', fd, 'Holerite registrado'); render(); },
+  '<p class="muted small" style="margin-top:0">No mensal, o ponto do mês (e do anterior, para HE e noturno) precisa estar lançado. Descontos pontuais daquele mês (consignado, coparticipação) entram em “+ Desconto/provento do mês”, não aqui.</p>');
+}
+
+const NOMES_PONTUAIS = ['Consignado CLT', 'Coparticipação plano de saúde', 'Coparticipação odontológico', 'Farmácia', 'Adiantamento extra', 'Pensão', 'Bônus', 'PLR', 'Reembolso', 'Diferença salarial (retroativo)', 'Falta não lançada no ponto'];
+function novoLancamentoMes() {
+  form('Desconto ou provento do mês', [
+    { name: 'tipo', label: 'Tipo', type: 'select', options: [['desconto', 'Desconto'], ['provento', 'Provento']], value: 'desconto' },
+    { name: 'nome', label: 'Nome', list: NOMES_PONTUAIS, ph: 'ex.: Consignado CLT' },
+    { name: 'valor', label: 'Valor (por parcela)', type: 'money' },
+    { name: 'comp', label: 'Primeiro mês', type: 'month', value: S.comp },
+    { name: 'parcelas', label: 'Parcelas (1 = só esse mês)', type: 'number', value: 1 },
+    { name: 'incide', label: 'Entra na base de INSS/IR', type: 'checkbox', value: false,
+      help: 'Provento normal (bônus, retroativo): marque. Desconto: só se reduz o salário (ex.: falta que o RH lançou). Consignado e coparticipação: deixe desmarcado.' }
+  ], async fd => {
+    SAL = await run('salario.lancamento.salvar', Object.assign({}, fd, { compTela: S.comp }), fd.tipo === 'provento' ? 'Provento lançado' : 'Desconto lançado');
+    render();
+  }, '<p class="muted small" style="margin-top:0">Fica só no mês (ou nos meses das parcelas) e já sai no líquido previsto, no vale/salário em Receitas e na comparação com o RH.</p>');
+}
+
+async function excluirLancamentoMes(id) {
+  if (!confirm('Excluir este lançamento (todas as parcelas)?')) return;
+  SAL = await run('salario.lancamento.excluir', { id, comp: S.comp }, 'Lançamento excluído');
+  render();
+}
+
+async function aplicarFator(f) { await run('salario.config.salvar', { fatorCalibracao: f }, 'Fator aplicado'); render(); }
+
+const sinalMin = m => (m > 0 ? '+' : m < 0 ? '−' : '') + fmtMin(Math.abs(m || 0));
+const dataIso = s => { const t = String(s || '').trim(); const br = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); return br ? br[3] + '-' + br[2].padStart(2, '0') + '-' + br[1].padStart(2, '0') : (/^\d{4}-\d{2}-\d{2}$/.test(t) ? t : ''); };
+
+/** "· jornada 7:30 desde 01/03" quando há mudança de jornada vigente. */
+function jornadaVigenteTxt() {
+  const h = (SAL.config.jornadaHistorico || []).filter(x => x.desde <= SAL.folha.periodo.fim).sort((a, b) => (a.desde < b.desde ? -1 : 1)).pop();
+  if (!h) return '';
+  const vals = h.semanaMin.filter(Boolean);
+  return ' (jornada ' + (vals.every(x => x === vals[0]) ? fmtMin(vals[0]) : 'por dia') + ' desde ' + dBrY(h.desde) + ')';
+}
+
+function jornadaHistTxt(c) {
+  return (c.jornadaHistorico || []).slice().sort((a, b) => (a.desde < b.desde ? -1 : 1)).map(h => {
+    const vals = h.semanaMin.filter(Boolean);
+    const uniforme = vals.length && vals.every(x => x === vals[0]) && h.semanaMin.every((x, i) => !x === !c.jornadaSemanaMin[i]);
+    return dBrY(h.desde) + '; ' + (uniforme ? fmtMin(vals[0]) : h.semanaMin.map(fmtMin).join(' '));
+  }).join('\n');
+}
+
+function parseJornadaHist(txt, base) {
+  return String(txt || '').split('\n').map(l => l.trim()).filter(Boolean).map(l => {
+    const [d, j] = l.split(';').map(x => (x || '').trim());
+    const desde = dataIso(d);
+    if (!desde) throw new Error('Mudança de jornada: data inválida em “' + l + '” (use dd/mm/aaaa).');
+    const partes = (j || '').split(/\s+/).filter(Boolean);
+    let semanaMin;
+    if (partes.length === 1) { const m = hmToMin(partes[0]); semanaMin = base.map(b => (b ? m : 0)); }
+    else if (partes.length === 7) semanaMin = partes.map(hmToMin);
+    else throw new Error('Mudança de jornada: informe 1 jornada ou 7 (dom a sáb) em “' + l + '”.');
+    if (!semanaMin.some(Boolean)) throw new Error('Mudança de jornada sem horas em “' + l + '”.');
+    return { desde, semanaMin };
+  });
+}
+
+function ajustarBanco() {
+  form('Ajuste manual do banco de horas', [
+    { name: 'comp', label: 'Mês em que o ajuste conta', type: 'month', value: S.comp },
+    { name: 'horas', label: 'Horas (h:mm) — positivo soma, negativo tira', ph: 'ex.: 1:30 ou -0:45' },
+    { name: 'obs', label: 'Motivo', ph: 'ex.: RH lançou compensação de 05/12' }
+  ], async fd => {
+    SAL = await run('banco.ajuste.salvar', fd, 'Ajuste lançado em ' + compNome(fd.comp));
+    if (fd.comp !== S.comp) { S.comp = fd.comp; }
+    render();
+  }, '<p class="muted small" style="margin-top:0">Fica salvo só naquele mês: entra no banco do mês e no saldo daí em diante. Não altera o ponto nem o salário.</p>');
+}
+
+async function excluirAjusteBanco(id) {
+  if (!confirm('Excluir este ajuste do banco de horas?')) return;
+  SAL = await run('banco.ajuste.excluir', { id, comp: S.comp }, 'Ajuste excluído');
+  render();
+}
+
+function pintaConfigSalario() {
+  const c = SAL.config;
+  const linhas = arr => (arr || []).map(o => o.nome + '; ' + brlInput(o.valor)).join('\n');
+  const campo = (name, label, value, type, help) => `<label class="f"><span>${label}</span><input name="${name}" type="${type === 'money' ? 'text' : (type || 'text')}" value="${esc(value)}" ${type === 'money' ? 'inputmode="decimal"' : ''}>${help ? `<small>${help}</small>` : ''}</label>`;
+  const regras = [['ultimoDiaUtil', 'Último dia útil do mês'], ['quintoDiaUtil', 'N-ésimo dia útil do mês seguinte'], ['diaFixo', 'Dia fixo']];
+  $('#sal-cfg').innerHTML = `<form id="cfg-form">
+    <div class="grid g4">
+      ${campo('salarioBase', 'Salário base', brlInput(c.salarioBase), 'money', 'Usado quando o histórico está vazio.')}
+      ${campo('admissao', 'Admissão', c.admissao || '', 'date', 'Dias antes não contam no salário.')}
+      ${campo('adicionaisFixos', 'Adicionais fixos (insalub./pericul.)', brlInput(c.adicionaisFixos), 'money', 'Entram no valor-hora.')}
+      ${campo('horasMensais', 'Divisor de horas/mês', c.horasMensais, 'number', '220 para 44h semanais.')}
+    </div>
+    <label class="f"><span>Jornada por dia da semana (h:mm — 0 = sem jornada; domingo é o repouso semanal)</span><div class="grid keep" style="grid-template-columns:repeat(7,minmax(0,1fr));gap:6px">${DIAS.map((d, i) => `<div><small class="muted">${d}</small><input class="inp" name="j${i}" value="${fmtMin(c.jornadaSemanaMin[i])}" style="padding:7px"></div>`).join('')}</div><small>Jornada inicial (da admissão). Mudanças com data ficam no campo abaixo.</small></label>
+    <label class="f"><span>Mudanças de jornada (data de início; jornada — uma por linha)</span><textarea name="jornadaHistorico" rows="2" placeholder="01/03/2027; 7:30">${esc(jornadaHistTxt(c))}</textarea><small>Uma jornada só vale para todos os dias que já têm jornada (ex.: <code>01/03/2027; 7:30</code>). Para dias diferentes, informe os 7 de domingo a sábado: <code>01/03/2027; 0 7:30 7:30 7:30 7:30 7:30 0</code>. Os dias antes da data continuam com a jornada anterior.</small></label>
+    <div class="grid g4">
+      ${campo('toleranciaMin', 'Tolerância diária (min)', c.toleranciaMin, 'number')}
+      ${campo('heDiaUtilPct', '% HE dia útil', c.heDiaUtilPct, 'number')}
+      ${campo('heDescansoPct', '% HE domingo/feriado', c.heDescansoPct, 'number')}
+      ${campo('noturnoPct', '% adicional noturno', c.noturnoPct, 'number')}
+      ${campo('noturnoInicio', 'Noturno começa', c.noturnoInicio)}
+      ${campo('noturnoFim', 'Noturno termina', c.noturnoFim)}
+      ${campo('diaFechamentoPonto', 'Fechamento do ponto (dia)', c.diaFechamentoPonto, 'number', '0 = mês fechado (1 a 31).')}
+      ${campo('dependentes', 'Dependentes (IR)', c.dependentes, 'number')}
+      ${campo('adiantamentoPct', '% do vale/adiantamento', c.adiantamentoPct, 'number', '0 = não recebe vale.')}
+      ${campo('diaAdiantamento', 'Dia do vale', c.diaAdiantamento, 'number', 'Se não for dia útil, cai no dia útil anterior.')}
+      <label class="f"><span>Pagamento</span><select name="regraPagamento">${regras.map(([v, n]) => `<option value="${v}" ${c.regraPagamento === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      ${campo('diaPagamento', 'Dia (útil ou fixo)', c.diaPagamento, 'number', 'Não usado em “último dia útil”.')}
+      ${campo('vtValorMensal', 'Custo do VT no mês', brlInput(c.vtValorMensal), 'money', '0 = não desconta VT.')}
+      ${campo('vtPct', '% desconto VT', c.vtPct, 'number')}
+      ${campo('fatorCalibracao', 'Fator de calibração', c.fatorCalibracao, 'text', '1 = sem ajuste.')}
+      ${campo('intervaloAutoMin', 'Intervalo automático (min)', c.intervaloAutoMin, 'number', 'Descontado quando só há entrada e saída. 0 = não.')}
+      ${campo('bancoLimiteDiarioMin', 'Banco: limite por dia (min)', c.bancoLimiteDiarioMin, 'number', 'Acima disso vira hora extra.')}
+    </div>
+    <div class="row wrap" style="gap:18px;margin-bottom:12px">
+      ${[['horaNoturnaReduzida', 'Hora noturna reduzida (52m30s)'], ['dsrSobreVariaveis', 'DSR sobre HE e noturno'], ['descontarAtrasos', 'Descontar atrasos'], ['descontarFaltasDsr', 'Falta tira o DSR da semana'], ['bancoHoras', 'Banco de horas'], ['salarioProporcionalHoras', 'Salário proporcional às horas cumpridas'], ['variaveisMesSeguinte', 'HE e noturno pagos no mês seguinte'], ['horaNoturnaNaJornada', 'Hora reduzida conta como hora trabalhada']]
+        .map(([k, n]) => `<label><input type="checkbox" name="${k}" ${c[k] ? 'checked' : ''}> ${n}</label>`).join('')}
+    </div>
+    <label class="f"><span>Histórico de salário (data de início; valor — um por linha)</span><textarea name="salarioHistorico" rows="3" placeholder="2026-01-05; 2500,00">${esc((c.salarioHistorico || []).map(h => h.desde + '; ' + brlInput(h.valor)).join('\n'))}</textarea></label>
+    <div class="grid g3">
+      <label class="f"><span>Outros proventos (nome; valor)</span><textarea name="outrosProventos" rows="3" placeholder="Gratificação; 200,00">${esc(linhas(c.outrosProventos))}</textarea></label>
+      <label class="f"><span>Outros descontos (nome; valor)</span><textarea name="outrosDescontos" rows="3" placeholder="Plano de saúde; 89,90">${esc(linhas(c.outrosDescontos))}</textarea></label>
+      <label class="f"><span>Feriados extras (estaduais/municipais)</span><textarea name="feriadosExtras" rows="3" placeholder="2027-01-25">${esc((c.feriadosExtras || []).join('\n'))}</textarea></label>
+    </div>
+    <details><summary class="small">Tabelas INSS / IRRF (${esc(c.inss.vigencia)}) — atualizar todo janeiro</summary>
+      <label class="f" style="margin-top:10px"><span>INSS (JSON)</span><textarea name="inss" rows="4">${esc(JSON.stringify(c.inss))}</textarea></label>
+      <label class="f"><span>IRRF (JSON)</span><textarea name="irrf" rows="6">${esc(JSON.stringify(c.irrf))}</textarea></label></details>
+    <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn pri" type="submit">Salvar configuração</button></div></form>`;
+  $('#cfg-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const fm = e.target;
+    const v = n => fm.elements[n].value;
+    const ck = n => fm.elements[n].checked;
+    const num = n => parseNum(v(n));
+    const parseLinhas = n => v(n).split('\n').map(l => l.split(';')).filter(p => p[0] && p[0].trim()).map(p => ({ nome: p[0].trim(), valor: parseNum(p[1] || '0') }));
+    let inss, irrf;
+    try { inss = JSON.parse(v('inss')); irrf = JSON.parse(v('irrf')); } catch (err) { toast('JSON das tabelas inválido', true); return; }
+    const novo = {
+      salarioBase: num('salarioBase'), adicionaisFixos: num('adicionaisFixos'), horasMensais: Number(v('horasMensais')) || 220,
+      jornadaSemanaMin: DIAS.map((d, i) => hmToMin(v('j' + i))),
+      toleranciaMin: Number(v('toleranciaMin')), heDiaUtilPct: Number(v('heDiaUtilPct')), heDescansoPct: Number(v('heDescansoPct')),
+      noturnoPct: Number(v('noturnoPct')), noturnoInicio: v('noturnoInicio'), noturnoFim: v('noturnoFim'),
+      diaFechamentoPonto: Number(v('diaFechamentoPonto')), dependentes: Number(v('dependentes')),
+      adiantamentoPct: Number(v('adiantamentoPct')), diaAdiantamento: Number(v('diaAdiantamento')),
+      regraPagamento: v('regraPagamento'), diaPagamento: Number(v('diaPagamento')),
+      vtValorMensal: num('vtValorMensal'), vtPct: Number(v('vtPct')), fatorCalibracao: Number(String(v('fatorCalibracao')).replace(',', '.')) || 1,
+      outrosProventos: parseLinhas('outrosProventos'), outrosDescontos: parseLinhas('outrosDescontos'),
+      feriadosExtras: v('feriadosExtras').split(/\s+/).filter(Boolean), inss, irrf,
+      admissao: v('admissao'), intervaloAutoMin: Number(v('intervaloAutoMin')) || 0, bancoLimiteDiarioMin: Number(v('bancoLimiteDiarioMin')) || 0,
+      salarioHistorico: parseLinhas('salarioHistorico').map(o => ({ desde: o.nome, valor: o.valor }))
+    };
+    try { novo.jornadaHistorico = parseJornadaHist(v('jornadaHistorico'), novo.jornadaSemanaMin); } catch (err) { toast(err.message, true); return; }
+    ['horaNoturnaReduzida', 'dsrSobreVariaveis', 'descontarAtrasos', 'descontarFaltasDsr', 'bancoHoras', 'salarioProporcionalHoras', 'variaveisMesSeguinte', 'horaNoturnaNaJornada'].forEach(k => { novo[k] = ck(k); });
+    await run('salario.config.salvar', novo, 'Configuração salva');
+    render();
+  });
+}
+
+/* ═══════════════ BENEFÍCIOS ═══════════════ */
+let BEN = null;
+const SIMF = { inicio: '', dias: 30, abonoDias: 0, adiantar13: false };
+const SIMR = { tipo: 'sem_justa_causa', data: '', avisoIndenizado: true };
+const TIPOS_RESC = [['sem_justa_causa', 'Demissão sem justa causa'], ['pedido', 'Pedido de demissão'], ['acordo', 'Acordo (art. 484-A)'], ['justa_causa', 'Justa causa']];
+
+async function vBeneficios() {
+  BEN = await call('beneficios', { ferias: SIMF.inicio ? SIMF : null, rescisao: SIMR.data ? SIMR : null });
+  const d = BEN.decimo, dp = BEN.decimoProximo, fg = BEN.fgts, fe = BEN.ferias;
+  const per = fe.periodo;
+  $('#sal').innerHTML = `
+    <div class="grid g4">
+      <div class="card kpi"><span class="lbl">${ic('gift', 'sm')} 13º ${d ? d.ano : ''} (líquido)</span><div class="val">${d ? brl(d.liquido) : '—'}</div><div class="note">${d ? `${d.avos}/12 avos · 1ª ${brl(d.primeira.valor)} até ${dBr(d.primeira.data)} · 2ª ${brl(d.segunda.valor)} em ${dBr(d.segunda.data)}` : 'sem 13º no ano'}</div></div>
+      <div class="card kpi"><span class="lbl">${ic('sun', 'sm')} Férias (líquido estimado)</span><div class="val">${brl(fe.liquido)}</div><div class="note">${fe.dias} dias${fe.abonoDias ? ' + ' + fe.abonoDias + ' vendidos' : ''} · pagas em ${dBrY(fe.dataPagamento)}</div></div>
+      <div class="card kpi"><span class="lbl">${ic('bank', 'sm')} FGTS hoje</span><div class="val">${brl(fg.saldoHoje)}</div><div class="note">depositado ${brl(fg.depositado)} · juros ${brl(fg.jurosAcumulados)} · a depositar ${brl(fg.aDepositar)}</div></div>
+      <div class="card kpi"><span class="lbl">${ic('calendar', 'sm')} Admissão</span><div class="val sm">${dBrY(BEN.admissao)}</div><div class="note">período aquisitivo ${per.n}: ${dBr(per.inicio)} a ${dBrY(per.fim)} · ${esc(per.status)}</div></div>
+    </div>
+
+    <div class="grid g2">
+      <div class="card" id="ben-13"></div>
+      <div class="card" id="ben-ferias"></div>
+    </div>
+    <div class="card" id="ben-fgts"></div>
+    <div class="card" id="ben-resc"></div>`;
+  pinta13(d, dp);
+  pintaFerias();
+  pintaFgts();
+  pintaRescisao();
+}
+
+function pinta13(d, dp) {
+  const card = $('#ben-13');
+  if (!d) { card.innerHTML = '<h2>13º salário</h2><div class="empty">Sem 13º neste ano.</div>'; return; }
+  const blocos = d.meses.map(m => `<i title="${mesCurto(m.comp + '-01')}: ${m.dias} dias${m.conta ? ' (conta)' : ' (não conta: menos de 15 dias)'}" style="flex:1;height:22px;border-radius:5px;background:${m.conta ? 'var(--brand)' : 'var(--bg)'};border:1px solid ${m.conta ? 'var(--brand)' : 'var(--line)'}"></i>`).join('');
+  card.innerHTML = `<div class="row between"><h2>13º salário · ${d.ano}</h2><button class="btn sm" onclick="lancar13(${d.ano})">Lançar em Receitas</button></div>
+    <div class="row" style="gap:3px;margin-bottom:4px">${blocos}</div>
+    <div class="tiny muted" style="margin-bottom:10px">Cada bloco é um mês: conta 1/12 quando você trabalhou 15 dias ou mais nele (Lei 4.090).</div>
+    <table class="small"><tbody>
+      <tr><td>Salário</td><td class="r num">${brl(d.salario)}</td></tr>
+      <tr><td>Média de HE, noturno e DSR <span class="muted">(${d.media.meses} meses)</span></td><td class="r num">${brl(d.media.valor)}</td></tr>
+      <tr><td>Remuneração de referência</td><td class="r num">${brl(d.remuneracao)}</td></tr>
+      <tr><td><b>13º bruto</b> <span class="muted">(${d.avos}/12)</span></td><td class="r num"><b>${brl(d.bruto)}</b></td></tr>
+      <tr><td>1ª parcela (sem descontos) · até ${dBrY(d.primeira.data)} ${d.primeira.paga ? '<span class="chip ok">paga</span>' : ''}</td><td class="r num">${brl(d.primeira.valor)}</td></tr>
+      <tr><td class="muted">2ª parcela bruta</td><td class="r num muted">${brl(d.segunda.bruto)}</td></tr>
+      <tr><td class="muted">(−) INSS do 13º</td><td class="r num neg">−${brl(d.segunda.inss)}</td></tr>
+      <tr><td class="muted">(−) IRRF do 13º (tributação exclusiva${d.segunda.irrfReducao ? ', com redução de ' + brl(d.segunda.irrfReducao) : ''})</td><td class="r num neg">−${brl(d.segunda.irrf)}</td></tr>
+      <tr><td>2ª parcela · ${dBrY(d.segunda.data)} ${d.segunda.paga ? '<span class="chip ok">paga</span>' : ''}</td><td class="r num">${brl(d.segunda.valor)}</td></tr>
+      <tr><td><b>Total líquido</b></td><td class="r num"><b>${brl(d.liquido)}</b></td></tr>
+    </tbody></table>
+    ${dp ? `<p class="muted small">Próximo (${dp.ano}): ${dp.avos}/12 avos previstos · ~${brl(dp.liquido)} líquido · FGTS sobre o 13º ${brl(dp.fgts)}.</p>` : ''}`;
+}
+
+async function lancar13(ano) { await run('decimo.lancar', { ano }, '13º lançado em Receitas (1ª e 2ª parcela)'); }
+
+function pintaFerias() {
+  const fe = BEN.ferias;
+  const card = $('#ben-ferias');
+  const regs = BEN.registradas || [];
+  card.innerHTML = `<h2>Férias — quanto vou receber</h2>
+    <form id="sim-ferias" class="grid g4" style="align-items:end">
+      <label class="f span2" style="margin:0"><span>Início</span><input type="date" name="inicio" value="${esc(SIMF.inicio || fe.inicio)}"></label>
+      <label class="f" style="margin:0"><span>Dias</span><input type="number" name="dias" min="5" max="30" value="${SIMF.inicio ? SIMF.dias : fe.dias}"></label>
+      <label class="f" style="margin:0"><span>Vender</span><select name="abonoDias">${[0, 5, 10].map(n => `<option value="${n}" ${Number(SIMF.abonoDias) === n ? 'selected' : ''}>${n ? n + ' dias' : 'não'}</option>`).join('')}</select></label>
+      <label class="span2 small"><input type="checkbox" name="adiantar13" ${SIMF.adiantar13 ? 'checked' : ''}> Adiantar a 1ª parcela do 13º junto</label>
+      <div class="span2 row" style="justify-content:flex-end"><button class="btn" type="submit">Simular</button><button class="btn pri" type="button" onclick="registrarFerias()">Registrar</button></div>
+    </form>
+    ${fe.inicioAjustado ? '<p class="small" style="color:var(--amber)">A data foi ajustada: férias não podem começar nos 2 dias antes de feriado ou domingo (art. 134 §3º da CLT).</p>' : ''}
+    <table class="small" style="margin-top:10px"><tbody>
+      <tr><td>Período</td><td class="r">${dBrY(fe.inicio)} → volta ${dBrY(fe.retorno)}</td></tr>
+      <tr><td>Remuneração (salário + média de variáveis)</td><td class="r num">${brl(fe.remuneracao)}</td></tr>
+      <tr><td>Férias (${fe.dias} dias)</td><td class="r num">${brl(fe.valorFerias)}</td></tr>
+      <tr><td>1/3 constitucional</td><td class="r num">${brl(fe.terco)}</td></tr>
+      ${fe.abonoDias ? `<tr><td>Abono pecuniário (${fe.abonoDias} dias vendidos) + 1/3 <span class="muted">— isento</span></td><td class="r num">${brl(fe.valorAbono + fe.tercoAbono)}</td></tr>` : ''}
+      ${fe.adiantamento13 ? `<tr><td>Adiantamento do 13º</td><td class="r num">${brl(fe.adiantamento13)}</td></tr>` : ''}
+      <tr><td class="muted">(−) INSS</td><td class="r num neg">−${brl(fe.inss)}</td></tr>
+      <tr><td class="muted">(−) IRRF${fe.irrfReducao ? ' (com redução de ' + brl(fe.irrfReducao) + ')' : ''}</td><td class="r num neg">−${brl(fe.irrf)}</td></tr>
+      <tr><td><b>Líquido</b> — pago até ${dBrY(fe.dataPagamento)}</td><td class="r num"><b>${brl(fe.liquido)}</b></td></tr>
+    </tbody></table>
+    <p class="muted small">No mês das férias o salário vem menor: os dias de férias saem do holerite (já foram pagos antes). Direito: ${fe.direito} dias (art. 130, conforme as faltas do período). Limite para tirar: ${dBrY(fe.periodo.limite)}.</p>
+    <h3>Períodos aquisitivos</h3>
+    <table class="small"><thead><tr><th>#</th><th>Período</th><th class="r">Direito</th><th class="r">Usados</th><th class="r">Saldo</th><th>Situação</th></tr></thead><tbody>
+      ${fe.periodos.map(p => `<tr><td>${p.n}</td><td>${dBr(p.inicio)}/${p.inicio.slice(2, 4)} – ${dBr(p.fim)}/${p.fim.slice(2, 4)}</td><td class="r num">${p.direito}${p.faltas ? ` <span class="muted">(${p.faltas} faltas)</span>` : ''}</td><td class="r num">${p.usados}</td><td class="r num">${p.saldo}</td><td><span class="chip ${p.status.indexOf('vencido') === 0 ? 'alerta' : p.status === 'disponível' ? 'ok' : ''}">${esc(p.status)}</span></td></tr>`).join('')}
+    </tbody></table>
+    ${regs.length ? `<h3>Férias registradas</h3><div class="list">${regs.map(r => `<div class="item"><div class="grow"><b>${dBrY(r.Inicio)}</b> · ${r.Dias} dias${r.AbonoDias ? ' + ' + r.AbonoDias + ' vendidos' : ''}${r.Adiantar13 ? ' · com 13º' : ''}<div class="muted small">período ${r.Periodo} · a receita prevista já está em Financeiro</div></div><button class="btn sm ghost danger" onclick="excluir('ferias.excluir','${r.ID}','Excluir estas férias? A receita prevista também sai.')" aria-label="excluir">${ic('trash')}</button></div>`).join('')}</div>` : ''}`;
+  $('#sim-ferias').addEventListener('submit', e => { e.preventDefault(); lerSimFerias(); render(); });
+}
+function lerSimFerias() {
+  const fm = $('#sim-ferias');
+  SIMF.inicio = fm.elements.inicio.value;
+  SIMF.dias = Number(fm.elements.dias.value) || 30;
+  SIMF.abonoDias = Number(fm.elements.abonoDias.value) || 0;
+  SIMF.adiantar13 = fm.elements.adiantar13.checked;
+  if (SIMF.dias + SIMF.abonoDias > 30) SIMF.dias = 30 - SIMF.abonoDias;
+}
+async function registrarFerias() {
+  lerSimFerias();
+  if (!confirm('Registrar férias a partir de ' + dBrY(SIMF.inicio) + ' (' + SIMF.dias + ' dias' + (SIMF.abonoDias ? ' + ' + SIMF.abonoDias + ' vendidos' : '') + ')?\nO ponto desses dias vira “férias” e a receita prevista entra no Financeiro.')) return;
+  await run('ferias.salvar', { Inicio: SIMF.inicio, Dias: SIMF.dias, AbonoDias: SIMF.abonoDias, Adiantar13: SIMF.adiantar13 }, 'Férias registradas');
+  SIMF.inicio = '';
+  render();
+}
+
+function pintaFgts() {
+  const fg = BEN.fgts, cfg = BEN.config;
+  const card = $('#ben-fgts');
+  const ls = fg.linhas;
+  card.innerHTML = `<div class="row between wrap"><h2>FGTS acumulado</h2><button class="btn sm" onclick="configFgts()">Saldo inicial e taxas</button></div>
+    <div class="grid g4" style="margin-bottom:10px">
+      <div class="kpi"><span class="lbl">Saldo estimado hoje</span><div class="val sm">${brl(fg.saldoHoje)}</div></div>
+      <div class="kpi"><span class="lbl">Depositado</span><div class="val sm">${brl(fg.depositado)}</div></div>
+      <div class="kpi"><span class="lbl">Juros + TR</span><div class="val sm pos">${brl(fg.jurosAcumulados)}</div><div class="note">${numBr(fg.taxaMensalPct, 2)}% ao mês</div></div>
+      <div class="kpi"><span class="lbl">Multa de 40% (se demitido)</span><div class="val sm">${brl(fg.multa40)}</div></div>
+    </div>
+    <div id="g-fgts"></div>
+    ${tabelaDados(['Mês', 'Depósito', 'Juros', 'Saldo'], ls.map(l => [mesCurto(l.comp + '-01') + (l.previsto ? ' (prev.)' : ''), brl(l.deposito), brl(l.juros), brl(l.saldo)]))}
+    <p class="muted small">8% do bruto (salário, HE, noturno, DSR, férias e 13º) depositado até o dia 20 do mês seguinte. Rende ${numBr(cfg.fgtsJamAnualPct, 0)}% a.a. + TR (crédito no dia 10). Confira o saldo real no app FGTS e informe em “Saldo inicial” para ajustar.</p>`;
+  chartLine($('#g-fgts'), {
+    x: ls.map(l => l.comp), series: [{ nome: 'Saldo FGTS', cor: 'var(--s1)', y: ls.map(l => l.saldo), area: true }],
+    fmtY: brlCurto, fmtX: c => mesCurto(c + '-01'), altura: 180, zero: true,
+    tooltipX: c => { const l = ls.find(x => x.comp === c); return compNome(c) + (l && l.deposito ? ' · depósito ' + brl(l.deposito) : '') + (l && l.previsto ? ' (previsto)' : ''); },
+    aria: 'Saldo do FGTS mês a mês, hoje ' + brl(fg.saldoHoje)
+  });
+}
+function configFgts() {
+  const c = BEN.config;
+  form('FGTS — ajustes', [
+    { name: 'fgtsSaldoInicial', label: 'Saldo que já existia (do app FGTS)', type: 'money', value: brlInput(c.fgtsSaldoInicial), help: 'Deixe 0 se o FGTS começou neste emprego.' },
+    { name: 'fgtsSaldoInicialEm', label: 'Data desse saldo', type: 'date', value: c.fgtsSaldoInicialEm },
+    { name: 'fgtsPct', label: '% de depósito', type: 'dec', value: c.fgtsPct, help: '8% (CLT); 2% para aprendiz.' },
+    { name: 'fgtsJamAnualPct', label: 'Juros ao ano (%)', type: 'dec', value: c.fgtsJamAnualPct },
+    { name: 'fgtsTrMensalPct', label: 'TR ao mês (%)', type: 'dec', value: c.fgtsTrMensalPct }
+  ], async fd => { await run('beneficios.config', fd, 'FGTS ajustado'); render(); });
+}
+
+function pintaRescisao() {
+  const r = BEN.rescisao;
+  const card = $('#ben-resc');
+  card.innerHTML = `<h2>Simular saída do emprego</h2>
+    <form id="sim-resc" class="row wrap" style="align-items:end;gap:12px">
+      <label class="f" style="margin:0;min-width:220px"><span>Tipo</span><select name="tipo">${TIPOS_RESC.map(([v, n]) => `<option value="${v}" ${r.tipo === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      <label class="f" style="margin:0"><span>Data</span><input type="date" name="data" value="${r.data}"></label>
+      <label class="small"><input type="checkbox" name="avisoIndenizado" ${SIMR.avisoIndenizado ? 'checked' : ''}> Aviso prévio indenizado</label>
+      <button class="btn">Simular</button>
+    </form>
+    <div class="grid g2" style="margin-top:12px">
+      <table class="small"><tbody>
+        ${r.linhas.map(l => `<tr><td>${esc(l.nome)} ${l.obs ? `<span class="muted">(${esc(l.obs)})</span>` : ''}</td><td class="r num ${l.valor < 0 ? 'neg' : ''}">${brl(l.valor)}</td></tr>`).join('')}
+        <tr><td class="muted">(−) INSS</td><td class="r num neg">−${brl(r.inss)}</td></tr>
+        <tr><td class="muted">(−) IRRF</td><td class="r num neg">−${brl(r.irrf)}</td></tr>
+        <tr><td><b>Verbas líquidas</b></td><td class="r num"><b>${brl(r.liquidoVerbas)}</b></td></tr>
+      </tbody></table>
+      <div>
+        <div class="kpi"><span class="lbl">Total que fica disponível</span><div class="val">${brl(r.totalDisponivel)}</div><div class="note">verbas + saque de ${r.saquePct}% do FGTS${r.multaPct ? ' + multa de ' + r.multaPct + '%' : ''}</div></div>
+        <table class="small" style="margin-top:10px"><tbody>
+          <tr><td>Saldo FGTS</td><td class="r num">${brl(r.fgtsSaldo)}</td></tr>
+          <tr><td>Multa (${r.multaPct}%)</td><td class="r num">${brl(r.multaFgts)}</td></tr>
+          <tr><td>Saque FGTS + multa</td><td class="r num">${brl(r.saqueFgts)}</td></tr>
+          <tr><td>Aviso prévio</td><td class="r">${r.diasAviso ? r.diasAviso + ' dias (contrato vai até ' + dBrY(r.dataProjetada) + ')' : '—'}</td></tr>
+          <tr><td>Seguro-desemprego</td><td class="r">${r.seguroDesemprego ? 'tem direito (conferir carência)' : 'não'}</td></tr>
+        </tbody></table>
+      </div>
+    </div>
+    <p class="muted small">Estimativa para planejamento — a rescisão oficial pode ter descontos e verbas específicas.</p>`;
+  $('#sim-resc').addEventListener('submit', e => {
+    e.preventDefault();
+    const fm = e.target;
+    SIMR.tipo = fm.elements.tipo.value; SIMR.data = fm.elements.data.value; SIMR.avisoIndenizado = fm.elements.avisoIndenizado.checked;
+    render();
+  });
+}
+</script>

@@ -1,0 +1,373 @@
+<script>
+/* ═══════════════ INÍCIO ═══════════════ */
+let ULTIMAS_CONTAS = [];
+
+VIEWS.inicio = async function () {
+  const p = await call('painel');
+  S.hoje = p.hoje;
+  if (!S.comp) S.comp = p.comp;
+  S.alertas = p.alertasMercado.length;
+  renderNav();
+  const f = p.folha, pr = p.projecao;
+  ULTIMAS_CONTAS = p.proximas;
+  const hora = new Date().getHours();
+  const ola = hora < 5 ? 'Boa madrugada' : hora < 12 ? 'Bom dia' : hora < 18 ? 'Boa tarde' : 'Boa noite';
+  const mes = MESES[Number(p.comp.slice(5, 7)) - 1];
+  const habFeitos = p.habitosHoje.filter(h => h.feito).length;
+  $('#main').innerHTML = `
+    ${demoBanner()}
+    <div class="row between wrap"><div><h1>${ola}</h1><p class="sub">${(d => d.charAt(0).toUpperCase() + d.slice(1))(new Date(p.hoje + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }))}</p></div>
+      <div class="row wrap"><button class="btn" onclick="novoGasto()">${ic('cash')}Gasto</button><button class="btn" onclick="novaConta()">${ic('receipt')}Conta</button><button class="btn pri" onclick="novaReceita()">${ic('plus')}Receita</button></div></div>
+    ${cmdBar()}
+    <div class="grid g4">
+      <div class="card kpi"><div class="row between"><span class="lbl">Saldo agora</span><button class="btn ghost sm" onclick="ajustarSaldo(${p.saldo.valor})">ajustar</button></div>
+        <div class="val ${p.saldo.valor < 0 ? 'neg' : ''}">${brl(p.saldo.valor)}</div>
+        <div class="note">${p.saldo.informadoEm ? 'informado ' + dBr(p.saldo.informadoEm.slice(0, 10)) + (p.saldo.saiu || p.saldo.entrou ? ` · −${brl(p.saldo.saiu)} +${brl(p.saldo.entrou)}` : '') : 'toque em ajustar e informe o saldo da conta'}</div></div>
+      <div class="card kpi"><span class="lbl">Menor saldo nos próximos ${pr.fim ? Math.round((new Date(pr.fim) - new Date(pr.inicio)) / 864e5) : ''} dias</span>
+        <div class="val ${pr.minimo.saldo < 0 ? 'neg' : ''}">${brl(pr.minimo.saldo)}</div><div class="note">${dBr(pr.minimo.data)}${pr.primeiroNegativo ? ' · negativo a partir de ' + dBr(pr.primeiroNegativo) : ''}</div></div>
+      <div class="card kpi"><span class="lbl">Contas de ${mes}</span>
+        <div class="val">${brl(p.resumo.contasAPagar)}</div><div class="note">a pagar · ${brl(p.resumo.contasPago)} já pago (${p.resumo.qtdPagas}/${p.resumo.qtdContas})</div></div>
+      <div class="card kpi" style="cursor:pointer" onclick="go('salario')"><span class="lbl">Salário de ${mes} (previsão)</span>
+        <div class="val">${f ? brl(f.liquidoAjustado) : '—'}</div>
+        <div class="note">${f ? (f.adiantamento ? `vale ${brl(f.adiantamento)} em ${dBr(f.dataAdiantamento)} · ` : '') + `saldo ${brl(f.saldoAReceber)} em ${dBr(f.dataPagamento)}` : 'configure em Salário'}</div></div>
+    </div>
+    <div class="grid g2">
+      <div class="card"><div class="row between"><h2>Saldo projetado</h2><span class="muted small">até ${dBr(pr.fim)}</span></div><div id="g-proj"></div></div>
+      <div class="card"><div class="row between"><h2>Dicas e alertas</h2><span class="muted small">${p.insights.length}</span></div><div class="scroll-y" style="max-height:290px">${p.insights.map(i => `<div class="tip"><span class="chip ${i.nivel}">${NIVEL[i.nivel] || i.nivel}</span><div><b>${esc(i.titulo)}</b><p>${esc(i.texto)}</p></div></div>`).join('') || '<div class="empty">Tudo em ordem.</div>'}</div></div>
+    </div>
+    <div class="grid g3">
+      <div class="card" style="cursor:pointer" onclick="go('investimentos')"><div class="row between"><h2>${ic('trending-up')} Carteira</h2><span class="muted small">${p.carteira ? 'foto de ' + dBr(p.carteira.data) : ''}</span></div>
+        ${p.carteira ? `<div class="kpi"><div class="val">${brl(p.carteira.total)}</div><div class="note"><span class="${cls(p.carteira.resultado)}">${p.carteira.resultado >= 0 ? '+' : ''}${brl(p.carteira.resultado)}</span> · ${pct(p.carteira.rentabilidadePct)} desde o início · CDI no período ${pct(p.carteira.cdiPct)}</div></div>`
+          : '<div class="muted small">Cadastre o que você já investiu (pode ser com data passada) e o app acompanha todo dia.</div><button class="btn sm" style="margin-top:8px">Montar carteira</button>'}
+        ${p.alertasMercado.length ? `<div style="margin-top:10px">${p.alertasMercado.slice(0, 3).map(a => `<div class="small">${NIVEL_IC[a.Nivel] || '•'} ${esc(a.Titulo)}</div>`).join('')}</div>` : ''}</div>
+      <div class="card"><div class="row between"><h2>${ic('heart')} Hábitos de hoje</h2><span class="muted small">${habFeitos}/${p.habitosHoje.length}</span></div>
+        ${p.habitosHoje.length ? p.habitosHoje.map(h => `<div class="hab"><button class="check ${h.feito ? 'on' : ''}" onclick="marcarHab('${h.id}', this)" aria-pressed="${h.feito}" aria-label="${esc(h.nome)}">${h.feito ? ic('check') : esc(h.icone)}</button><div class="grow"><b>${esc(h.nome)}</b><div class="muted small">${h.sequencia ? ic('flame', 'sm') + ' ' + sequenciaTxt(h.sequencia, h.unidade) : 'comece hoje'}</div></div></div>`).join('')
+          : '<div class="muted small">Cadastre hábitos (ler, treinar, água…) e marque com um toque.</div><button class="btn sm" style="margin-top:8px" onclick="go(\'habitos\')">Criar hábitos</button>'}</div>
+      <div class="card" style="cursor:pointer" onclick="go('metas')"><h2>${ic('target')} Metas</h2>
+        ${p.metas.length ? p.metas.map(m => `<div style="margin-bottom:10px"><div class="row between small"><b>${esc(m.titulo)}</b><span class="num">${m.pct}%</span></div><div class="bar"><i style="width:${m.pct}%"></i></div>${m.ritmo ? `<div class="tiny muted">${esc(m.ritmo.status)}${m.prazo ? ' · prazo ' + dBrY(m.prazo) : ''}</div>` : ''}</div>`).join('')
+          : '<div class="muted small">Defina metas (reserva, apartamento, peso…) e veja se está no ritmo.</div>'}</div>
+    </div>
+    <div class="grid g2">
+      <div class="card"><div class="row between"><h2>Próximas contas</h2><button class="btn ghost sm" onclick="go('financeiro')">ver todas ${ic('chevron-right', 'sm')}</button></div>
+        <div class="list">${p.proximas.length ? p.proximas.map(contaItem).join('') : '<div class="empty">Nenhuma conta em aberto</div>'}</div></div>
+      <div class="card"><div class="row between"><h2>Para hoje</h2><button class="btn ghost sm" onclick="go('agenda')">agenda ${ic('chevron-right', 'sm')}</button></div>
+        ${p.tarefasHoje.length ? `<div class="list">${p.tarefasHoje.map(t => `<div class="item"><input type="checkbox" onchange="alternaItemInicio('${t.ID}')" style="width:20px;height:20px"><div class="grow"><span class="t">${esc(t.Titulo)}</span><div class="muted small">${t.Data < p.hoje ? '<span class="neg">atrasada · ' + dBr(t.Data) + '</span>' : 'hoje'}${t.Prioridade === 'alta' ? ' · prioridade alta' : ''}</div></div></div>`).join('')}</div>` : '<div class="empty">Nenhuma tarefa para hoje.</div>'}
+        <div class="row wrap" style="margin-top:8px"><span class="chip" style="cursor:pointer" onclick="go('tarefas')">${ic('check-square')} ${p.tarefasAbertas} tarefa(s) aberta(s)</span><span class="chip" style="cursor:pointer" onclick="go('compras')">${ic('cart')} ${p.comprasAbertas} na lista</span></div></div>
+    </div>`;
+  graficoProjecao($('#g-proj'), pr);
+};
+
+/** Saldo projetado em degraus, dia a dia, com a linha do zero. */
+function graficoProjecao(el, pr) {
+  const pts = pr.pontos;
+  if (!pts.length) { el.innerHTML = '<div class="empty">Sem movimentos previstos.</div>'; return; }
+  const datas = [], vals = [];
+  let k = 0, v = pts[0].saldo;
+  for (let d = pr.inicio; d <= pr.fim; d = addDiaIso(d, 1)) {
+    while (k < pts.length && pts[k].data <= d) { v = pts[k].saldo; k++; }
+    datas.push(d); vals.push(v);
+  }
+  const eventos = {};
+  (pr.eventos || []).forEach(e => { (eventos[e.data] = eventos[e.data] || []).push(e); });
+  chartLine(el, {
+    x: datas, series: [{ nome: 'Saldo', cor: 'var(--s1)', y: vals, area: true }],
+    refY: [{ v: 0, cor: 'var(--red)' }], fmtY: v => brlCurto(v), fmtX: dBr, altura: 200, zero: true,
+    tooltipX: d => { const ev = eventos[d]; return dBr(d) + ' ' + DIAS[new Date(d + 'T12:00').getDay()] + (ev ? ' · ' + ev.map(e => e.descricao || e.Descricao || '').filter(Boolean).slice(0, 2).join(', ') : ''); },
+    aria: 'Saldo projetado até ' + dBr(pr.fim) + '. Mínimo ' + brl(pr.minimo.saldo) + ' em ' + dBr(pr.minimo.data)
+  });
+}
+function addDiaIso(iso, n) { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+
+async function marcarHab(id, btn) {
+  if (btn) btn.disabled = true;
+  await run('habitos.marcar', { ID: id });
+  render();
+}
+async function alternaItemInicio(id) { await run('itens.alternar', { ID: id }, 'Feito'); render(); }
+
+/* ═══════════════ FINANCEIRO ═══════════════ */
+function contaItem(c) {
+  const venc = c.status === 'paga' ? (c.adiantada ? 'paga adiantada' : 'paga')
+    : c.diasParaVencer === 0 ? 'vence hoje' : c.diasParaVencer < 0 ? `venceu há ${-c.diasParaVencer}d` : `vence ${dBr(c.Vencimento)} · ${c.diasParaVencer}d`;
+  return `<div class="item">
+    <div class="grow"><div class="row"><span class="t">${esc(c.Descricao)}${c.Parcela ? ` <span class="muted">${esc(c.Parcela)}</span>` : ''}</span><span class="chip ${c.status}">${STATUS[c.status]}</span></div>
+      <div class="muted small">${esc(c.Categoria)} · ${venc}${c.pago > 0 && c.status !== 'paga' ? ` · pago ${brl(c.pago)} de ${brl(c.Valor)}` : ''}</div>
+      ${c.pago > 0 && c.status !== 'paga' ? `<div class="bar"><i style="width:${c.pctPago}%"></i></div>` : ''}</div>
+    <div class="num" style="text-align:right"><b>${brl(c.status === 'paga' ? c.Valor : c.restante)}</b>${c.status !== 'paga' && c.pago > 0 ? '<div class="muted small">restante</div>' : ''}</div>
+    <div class="row">${c.status !== 'paga' ? `<button class="btn sm pri" onclick="pagarId('${c.ID}')">Pagar</button>` : ''}<button class="btn sm ghost" onclick="detalheConta('${c.ID}')" aria-label="detalhes">${ic('more')}</button></div>
+  </div>`;
+}
+
+const CAT_CORES = ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--s4)'];
+function barraCategorias(lista, total) {
+  if (!lista.length || !total) return '';
+  const top = lista.slice(0, 4), resto = lista.slice(4).reduce((s, c) => s + c.valor, 0);
+  const itens = top.map((c, i) => ({ nome: c.categoria, valor: c.valor, cor: CAT_CORES[i] }));
+  if (resto > 0) itens.push({ nome: 'Outras', valor: resto, cor: 'var(--axis)' });
+  return `<div class="seg" role="img" aria-label="Divisão por categoria">${itens.map(i => `<i style="width:${i.valor / total * 100}%;background:${i.cor}" title="${esc(i.nome)}: ${brl(i.valor)}"></i>`).join('')}</div>
+    ${legenda(itens.map(i => ({ nome: i.nome + ' ' + Math.round(i.valor / total * 100) + '%', cor: i.cor, box: true })))}`;
+}
+
+VIEWS.financeiro = async function () {
+  if (!S.comp) { const p = await call('painel'); S.comp = p.comp; S.hoje = p.hoje; }
+  const cfg = await call('config');
+  S.categorias = cfg.categorias;
+  const tab = S.finTab;
+  $('#main').innerHTML = `${demoBanner()}<div class="row between wrap" style="margin-bottom:14px"><h1>Financeiro</h1><div class="row wrap">${monthNav()}<button class="btn sm" onclick="importarExtrato()" title="Importar extrato OFX/CSV">${ic('upload')}Extrato</button></div></div>
+    <div id="fin-resumo"></div>
+    ${tabs([['contas', 'Contas', 'receipt'], ['receitas', 'Receitas', 'trending-up'], ['gastos', 'Gastos do dia a dia', 'cash'], ['cartoes', 'Cartões', 'card'], ['orcamento', 'Orçamento', 'pie'], ['recorrencias', 'Fixas & parcelamentos', 'repeat'], ['credito', 'Crédito', 'layers'], ['dividas', 'Dívidas', 'scale']], tab, 'finTab')}
+    <div id="fin-body" class="card"><div class="loading">Carregando…</div></div>`;
+  if (tab === 'dividas') { $('#fin-resumo').remove(); return vDividas(); }
+  if (tab === 'credito') { $('#fin-resumo').remove(); return vCredito(); }
+  if (tab === 'cartoes') { $('#fin-resumo').remove(); return vCartoes(); }
+  if (tab === 'orcamento') { $('#fin-resumo').remove(); return vOrcamento(); }
+  const l = await call('contas.listar', { comp: S.comp });
+  ULTIMAS_CONTAS = l.contas;
+  const r = l.resumo;
+  $('#fin-resumo').innerHTML = `<div class="grid g4" style="margin-bottom:14px">
+    <div class="card kpi"><span class="lbl">Contas do mês</span><div class="val">${brl(r.contasTotal)}</div><div class="note">${r.qtdPagas}/${r.qtdContas} pagas</div></div>
+    <div class="card kpi"><span class="lbl">Já pago</span><div class="val pos">${brl(r.contasPago)}</div><div class="note">falta ${brl(r.contasAPagar)}</div></div>
+    <div class="card kpi"><span class="lbl">Receitas</span><div class="val">${brl(r.receitasPrevistas)}</div><div class="note">${brl(r.receitasRecebidas)} recebido</div></div>
+    <div class="card kpi"><span class="lbl">Sobra prevista</span><div class="val ${r.sobraPrevista < 0 ? 'neg' : ''}">${brl(r.sobraPrevista)}</div><div class="note">receitas − contas − gastos (${brl(r.gastosTotal)})</div></div></div>`;
+  const body = $('#fin-body');
+  if (tab === 'contas') {
+    body.innerHTML = `<div class="row between"><h2>Contas a pagar</h2><button class="btn pri sm" onclick="novaConta()">+ Conta</button></div>
+      ${barraCategorias(r.porCategoria, r.porCategoria.reduce((s, c) => s + c.valor, 0))}
+      <div class="list">${l.contas.length ? l.contas.map(contaItem).join('') : '<div class="empty">Nenhuma conta neste mês.</div>'}</div>
+      ${r.porCategoria.length ? `<details style="margin-top:12px"><summary>Por categoria</summary><table>${r.porCategoria.map(c => `<tr><td>${esc(c.categoria)}</td><td class="r num">${brl(c.valor)}</td></tr>`).join('')}</table></details>` : ''}`;
+  } else if (tab === 'receitas') {
+    const rs = await call('receitas.listar', { comp: S.comp });
+    body.innerHTML = `<div class="row between"><h2>Receitas</h2><button class="btn pri sm" onclick="novaReceita()">+ Receita</button></div>
+      <div class="list">${rs.length ? rs.map(x => {
+        const rec = x.Recebido >= x.Previsto && x.Previsto > 0;
+        const orig = !x.Origem ? '' : x.Origem.indexOf('SAL:') === 0 ? 'do ponto' : x.Origem.indexOf('13:') === 0 ? '13º' : x.Origem.indexOf('FER:') === 0 ? 'férias' : 'automática';
+        return `<div class="item"><div class="grow"><div class="row"><span class="t">${esc(x.Descricao)}</span><span class="chip ${rec ? 'paga' : (x.Recebido > 0 ? 'parcial' : '')}">${rec ? 'Recebida' : x.Recebido > 0 ? 'Parcial' : 'Prevista'}</span>${orig ? `<span class="chip dica">${orig}</span>` : ''}</div>
+          <div class="muted small">${esc(x.Tipo)} · ${dBr(x.Data)}${x.Recebido > 0 && !rec ? ' · recebido ' + brl(x.Recebido) : ''}</div></div>
+          <div class="num"><b>${brl(x.Previsto)}</b></div>
+          <div class="row">${!rec ? `<button class="btn sm pri" onclick="receber('${x.ID}', ${x.Previsto})">Recebi</button>` : ''}<button class="btn sm ghost" onclick='editarReceita(${JSON.stringify(x).replace(/'/g, '&#39;')})' aria-label="editar">${ic('edit')}</button><button class="btn sm ghost danger" onclick="excluir('receitas.excluir','${x.ID}')" aria-label="excluir">${ic('trash')}</button></div></div>`;
+      }).join('') : '<div class="empty">Nenhuma receita neste mês. Em Salário dá para lançar a previsão do salário automaticamente.</div>'}</div>`;
+  } else if (tab === 'gastos') {
+    const gs = await call('gastos.listar', { comp: S.comp });
+    const tot = gs.reduce((s, g) => s + g.Valor, 0);
+    const porCat = {};
+    gs.forEach(g => { porCat[g.Categoria || 'Outros'] = (porCat[g.Categoria || 'Outros'] || 0) + g.Valor; });
+    const cats = Object.keys(porCat).map(k => ({ categoria: k, valor: porCat[k] })).sort((a, b) => b.valor - a.valor);
+    body.innerHTML = `<div class="row between"><h2>Gastos do dia a dia <span class="muted small">${brl(tot)}</span></h2><button class="btn pri sm" onclick="novoGasto()">+ Gasto</button></div>
+      ${barraCategorias(cats, tot)}
+      <div class="list">${gs.length ? gs.map(g => `<div class="item"><div class="grow"><span class="t">${esc(g.Descricao)}</span><div class="muted small">${esc(g.Categoria)} · ${dBr(g.Data)}${g.Forma ? ' · ' + esc(g.Forma) : ''}${g.CartaoID ? ` <span class="chip">${ic('card')} ${g.Parcelas > 1 ? g.Parcelas + 'x · ' : ''}na fatura</span>` : ''}</div></div><div class="num"><b>${brl(g.Valor)}</b></div><button class="btn sm ghost danger" onclick="excluir('gastos.excluir','${g.ID}')" aria-label="excluir">${ic('trash')}</button></div>`).join('') : '<div class="empty">Nenhum gasto lançado. Dica: no Início, escreva “gastei 35 no uber”.</div>'}</div>`;
+  } else {
+    const TIP = { fixa: 'Fixa', assinatura: 'Assinatura', parcelada: 'Parcelada' };
+    const totalMes = l.recorrencias.filter(x => x.Ativa !== false).reduce((s, x) => s + x.Valor, 0);
+    body.innerHTML = `<div class="row between"><h2>Contas fixas, assinaturas e parcelamentos <span class="muted small">${brl(totalMes)}/mês</span></h2><button class="btn pri sm" onclick="novaRecorrencia()">+ Nova</button></div>
+      <p class="muted small" style="margin-top:0">Cada uma gera sozinha a conta dos próximos meses.</p>
+      <div class="list">${l.recorrencias.length ? l.recorrencias.map(x => `<div class="item"><div class="grow"><div class="row"><span class="t">${esc(x.Descricao)}</span><span class="chip">${TIP[x.Tipo]}</span>${x.Ativa === false ? '<span class="chip">pausada</span>' : ''}</div>
+        <div class="muted small">${esc(x.Categoria)} · todo dia ${x.Dia}${x.Tipo === 'parcelada' ? ` · ${x.Parcelas}x desde ${x.Inicio}` : ''}${x.saldo ? ` · ${x.saldo.pagas}/${x.saldo.total} pagas · falta ${brl(x.saldo.emAberto)}` : ''}</div>
+        ${x.saldo ? `<div class="bar"><i style="width:${Math.round(x.saldo.pagas / x.saldo.total * 100)}%"></i></div>` : ''}</div>
+        <div class="num"><b>${brl(x.Valor)}</b><div class="muted small">/mês</div></div>
+        <div class="row"><button class="btn sm ghost" onclick='novaRecorrencia(${JSON.stringify(x).replace(/'/g, '&#39;')})' aria-label="editar">${ic('edit')}</button><button class="btn sm ghost danger" onclick="excluirRecorrencia('${x.ID}')" aria-label="excluir">${ic('trash')}</button></div></div>`).join('') : '<div class="empty">Cadastre aluguel, internet, streaming, parcelas do cartão…</div>'}</div>`;
+  }
+};
+
+/* ═══════════════ DÍVIDAS ═══════════════ */
+let DIV = null;
+async function vDividas() {
+  DIV = await call('dividas.listar');
+  const body = $('#fin-body');
+  const r = DIV.resumo, pl = DIV.plano;
+  const abertas = DIV.lista.filter(d => (d.Status || 'aberta') === 'aberta');
+  const outras = DIV.lista.filter(d => (d.Status || 'aberta') !== 'aberta');
+  body.classList.remove('card');
+  body.innerHTML = `
+    <div class="grid g4" style="margin-bottom:14px">
+      <div class="card kpi"><span class="lbl">Dívidas em aberto</span><div class="val">${r.qtd}</div><div class="note">valor original ${brl(r.original)}</div></div>
+      <div class="card kpi"><span class="lbl">Com juros hoje</span><div class="val neg">${brl(r.atual)}</div><div class="note">${r.original ? '+' + numBr((r.atual / r.original - 1) * 100, 0) + '% sobre o original' : ''}</div></div>
+      <div class="card kpi"><span class="lbl">Propostas à vista</span><div class="val">${brl(r.vista)}</div><div class="note">${r.atual ? numBr((1 - r.vista / r.atual) * 100, 0) + '% abaixo do valor com juros' : ''}</div></div>
+      <div class="card kpi"><span class="lbl">Sua sobra mensal</span><div class="val ${DIV.sobraMensal < 0 ? 'neg' : ''}">${brl(DIV.sobraMensal)}</div><div class="note">renda líquida média − fixas, parcelas e gastos</div></div>
+    </div>
+    ${abertas.length ? `<div class="card"><h2>Plano de quitação à vista</h2>
+      ${DIV.sobraMensal > 0 ? `${pl.parcelar.length ? `<p class="small" style="margin-top:0"><b>Parcelar</b> (juros abaixo do CDI): ${pl.parcelar.map(x => esc(x.credor) + ' ' + (x.entrada ? brl(x.entrada) + ' + ' : '') + x.parcelas + '× ' + brl(x.parcela)).join(' · ')}. Essas parcelas (${brl(pl.parcelasSugeridas)}/mês) saem da sobra.</p>` : ''}
+        <p class="muted small" style="margin-top:0">${pl.passos.length ? `<b>À vista</b>, guardando ${brl(pl.sobraParaVista)}/mês e pagando primeiro a dívida em que o parcelado cobra mais caro (cada real ali economiza mais):` : ''}</p>
+        <div class="timeline">${pl.passos.map((p, i) => `<div class="tl-item"><div class="tl-dot">${i + 1}</div><div class="grow"><b>${esc(p.credor)}</b> · ${brl(p.valor)}<div class="muted small">${compNome(p.comp)} (${p.meses} ${p.meses === 1 ? 'mês' : 'meses'} guardando)${p.economia ? ' · economiza ' + brl(p.economia) + ' sobre o parcelado' : ''}</div></div></div>`).join('')}</div>
+        <p class="small">${pl.quitadoEm ? `À vista quitadas em <b>${compNome(pl.quitadoEm)}</b>, gastando ${brl(pl.totalVista)} e economizando ${brl(pl.economia)} sobre os parcelados.` : pl.faltam ? pl.faltam + ' dívida(s) ficaram fora do horizonte de 20 anos.' : ''}
+          ${pl.parcelasMes ? ` Aceitar todas as parceladas agora daria ${brl(pl.entradas)} de entrada e ${brl(pl.parcelasMes)}/mês (${DIV.sobraMensal > 0 ? numBr(pl.parcelasMes / DIV.sobraMensal * 100, 0) + '% da sobra' : 'sem sobra'}), total ${brl(pl.totalParcelado)}.` : ''}</p>`
+      : `<p class="muted">Sem sobra mensal calculada (cadastre as fixas e lance o ponto). Sem sobra, o caminho é negociar parcelas que caibam.</p>`}
+      <p class="muted small">Propostas mudam com o tempo e costumam ter validade curta: confirme o valor no app do credor ou no Serasa Limpa Nome antes de pagar.${DIV.cdiAnualPct ? ' CDI considerado: ' + numBr(DIV.cdiAnualPct, 2) + '% a.a.' : ''}</p></div>` : ''}
+    <div class="row between" style="margin:6px 0 10px"><h2 style="margin:0">Dívidas</h2><button class="btn pri sm" onclick="novaDivida()">+ Dívida</button></div>
+    ${DIV.lista.length ? '' : '<div class="card empty">Nenhuma dívida cadastrada.</div>'}
+    <div class="grid g2">${abertas.map(cardDivida).join('')}</div>
+    ${outras.length ? `<details style="margin-top:10px"><summary>Com acordo ou quitadas (${outras.length})</summary><div class="grid g2" style="margin-top:10px">${outras.map(cardDivida).join('')}</div></details>` : ''}`;
+}
+
+function cardDivida(d) {
+  const a = d.analise;
+  const st = d.Status || 'aberta';
+  const ver = a.veredito;
+  const max = Math.max(a.atual, a.totalParcelado, a.vista, a.original) || 1;
+  const barra = (lbl, v, cor, extra) => v ? `<div class="dv-bar"><span>${lbl}</span><div class="trk"><i style="width:${Math.max(2, v / max * 100)}%;background:${cor}"></i></div><b class="num">${brl(v)}</b>${extra ? `<small class="muted">${extra}</small>` : ''}</div>` : '';
+  return `<div class="card">
+    <div class="row between"><div><h3 style="margin:0">${esc(d.Credor)}</h3><div class="muted small">${d.Inicio ? 'desde ' + dBrY(d.Inicio) + (a.anos !== null ? ' · ' + numBr(a.anos, 1) + ' anos' : '') : ''}</div></div>
+      <span class="chip ${st === 'aberta' ? (ver.id === 'vista' ? 'aviso' : ver.id === 'parcelar' ? 'dica' : '') : 'paga'}">${st === 'aberta' ? esc(ver.titulo) : st === 'acordo' ? 'Acordo feito' : 'Quitada'}</span></div>
+    <div style="margin:12px 0 6px">
+      ${barra('Original', a.original, 'var(--axis)')}
+      ${barra('Com juros', a.atual, 'var(--red)')}
+      ${barra('À vista', a.vista, 'var(--s3)', a.descontoVistaPct !== null ? '−' + numBr(a.descontoVistaPct, 0) + '%' : '')}
+      ${barra('Parcelado', a.totalParcelado, 'var(--s1)', a.parcelas ? (a.entrada ? brl(a.entrada) + ' + ' : '') + a.parcelas + '× ' + brl(a.parcela) : '')}
+    </div>
+    ${st === 'aberta' ? `<p class="small" style="margin:6px 0">${esc(ver.texto)}</p>
+      <div class="muted small">${[a.taxaMesPct ? 'juros do parcelado ' + numBr(a.taxaMesPct, 2) + '% a.m.' : '', a.parcelaSobrePct !== null ? 'parcela = ' + numBr(a.parcelaSobrePct, 0) + '% da sobra' : '', a.mesesParaVista ? 'à vista em ' + a.mesesParaVista + ' ' + (a.mesesParaVista === 1 ? 'mês' : 'meses') + ' guardando a sobra' : '', a.negativacaoAte ? 'registro negativo vai até ' + dBrY(a.negativacaoAte) + ' (5 anos, CDC art. 43)' : ''].filter(Boolean).join(' · ')}</div>` : `<div class="muted small">${esc(d.Obs || '')}</div>`}
+    <div class="row wrap" style="margin-top:10px">
+      ${st === 'aberta' && a.vista ? `<button class="btn sm pri" onclick="acordoDivida('${d.ID}','vista')">Fechar à vista</button>` : ''}
+      ${st === 'aberta' && a.parcelas ? `<button class="btn sm" onclick="acordoDivida('${d.ID}','parcelado')">Fechar parcelado</button>` : ''}
+      ${st !== 'quitada' ? `<button class="btn sm ghost" onclick="quitarDivida('${d.ID}')">Quitada</button>` : ''}
+      <button class="btn sm ghost" onclick="novaDivida('${d.ID}')" aria-label="editar">${ic('edit')}</button>
+      <button class="btn sm ghost danger" onclick="excluir('dividas.excluir','${d.ID}')" aria-label="excluir">${ic('trash')}</button>
+    </div></div>`;
+}
+
+function novaDivida(id) {
+  const d = (id && DIV && DIV.lista.find(x => x.ID === id)) || {};
+  form(d.ID ? 'Editar dívida' : 'Nova dívida', [
+    { name: 'Credor', label: 'Credor', value: d.Credor, ph: 'ex.: Banco X' },
+    { name: 'Inicio', label: 'Início da dívida', type: 'date', value: d.Inicio || '' },
+    { name: 'ValorOriginal', label: 'Valor original', type: 'money', value: d.ValorOriginal ? brlInput(d.ValorOriginal) : '' },
+    { name: 'ValorAtual', label: 'Valor com juros (hoje)', type: 'money', value: d.ValorAtual ? brlInput(d.ValorAtual) : '' },
+    { name: 'VistaValor', label: 'Proposta à vista', type: 'money', value: d.VistaValor ? brlInput(d.VistaValor) : '' },
+    { name: 'Entrada', label: 'Parcelado: entrada', type: 'money', value: d.Entrada ? brlInput(d.Entrada) : '' },
+    { name: 'Parcelas', label: 'Parcelado: nº de parcelas', type: 'number', value: d.Parcelas || '' },
+    { name: 'ValorParcela', label: 'Parcelado: valor da parcela', type: 'money', value: d.ValorParcela ? brlInput(d.ValorParcela) : '' },
+    { name: 'Proposta', label: 'ou cole a proposta', ph: 'Entrada: R$59,90+12xR$52,40', help: 'Se preencher, substitui os três campos do parcelado.' },
+    { name: 'Obs', label: 'Observação', value: d.Obs || '' }
+  ], async fd => { await run('dividas.salvar', Object.assign({ ID: d.ID, Status: d.Status }, fd), 'Dívida salva'); render(); }, '', { wide: true });
+}
+
+function acordoDivida(id, forma) {
+  const d = DIV.lista.find(x => x.ID === id);
+  const campos = [{ name: 'Data', label: forma === 'vista' ? 'Data do pagamento' : 'Data do acordo (entrada)', type: 'date', value: hojeIso() }];
+  if (forma !== 'vista') campos.push({ name: 'PrimeiraParcela', label: '1ª parcela', type: 'date', value: addDiaIso(hojeIso(), 30) });
+  form('Fechar acordo: ' + d.Credor, campos, async fd => {
+    await run('dividas.acordo', Object.assign({ ID: id, forma }, fd), forma === 'vista' ? 'Conta do acordo criada em Contas' : 'Parcelamento criado em Fixas & parcelamentos');
+    render();
+  }, `<p class="muted small" style="margin-top:0">${forma === 'vista' ? 'Cria a conta de ' + brl(d.VistaValor) + ' na data escolhida.' : 'Cria o parcelamento (' + d.Parcelas + '× ' + brl(d.ValorParcela) + ')' + (d.Entrada ? ' e a conta da entrada de ' + brl(d.Entrada) : '') + '.'} A dívida passa para “acordo feito”.</p>`, { okLabel: 'Fechar acordo' });
+}
+
+async function quitarDivida(id) {
+  const d = DIV.lista.find(x => x.ID === id);
+  await run('dividas.salvar', Object.assign({}, d, { Status: 'quitada', Proposta: '' }), 'Marcada como quitada');
+  render();
+}
+
+function novaConta(c) {
+  c = c || {};
+  form(c.ID ? 'Editar conta' : 'Nova conta', [
+    { name: 'Descricao', label: 'Descrição', value: c.Descricao, ph: 'Ex.: Conta de luz' },
+    { name: 'Valor', label: 'Valor', type: 'money', value: c.Valor ? brlInput(c.Valor) : '', ph: '0,00' },
+    { name: 'Vencimento', label: 'Vencimento', type: 'date', value: c.Vencimento || hojeIso() },
+    { name: 'Categoria', label: 'Categoria', value: c.Categoria || '', list: S.categorias },
+    { name: 'Obs', label: 'Observação', value: c.Obs }
+  ], async fd => { await run('contas.salvar', Object.assign({ ID: c.ID }, fd), 'Conta salva'); render(); },
+  c.ID ? '' : `<p class="muted small" style="margin-top:0">Conta que se repete todo mês ou parcelada? Use <a href="#" onclick="document.querySelector('.modal-bg').remove();novaRecorrencia();return false">Fixas & parcelamentos</a>.</p>`);
+}
+
+function pagarId(id) { const c = ULTIMAS_CONTAS.find(x => x.ID === id); if (c) pagarConta({ ID: c.ID, d: c.Descricao, r: c.restante }); }
+
+function pagarConta(c) {
+  form('Pagar: ' + c.d, [
+    { name: 'Valor', label: 'Valor pago', type: 'money', value: brlInput(c.r), help: 'Restante: ' + brl(c.r) + '. Pode pagar só uma parte — o resto continua em aberto.' },
+    { name: 'Data', label: 'Data do pagamento', type: 'date', value: hojeIso() },
+    { name: 'Forma', label: 'Forma', type: 'select', value: 'Pix', options: ['Pix', 'Débito', 'Boleto', 'Cartão de crédito', 'Dinheiro', 'Débito automático', 'Outro'] }
+  ], async fd => { await run('contas.pagar', Object.assign({ ContaID: c.ID }, fd), 'Pagamento registrado'); render(); });
+}
+
+function detalheConta(id) {
+  const c = ULTIMAS_CONTAS.find(x => x.ID === id) || null;
+  const abrir = conta => {
+    const bg = modal(conta.Descricao + ' ' + (conta.Parcela || ''), `
+      <p class="muted">${esc(conta.Categoria)} · vence ${dBrY(conta.Vencimento)} · <span class="chip ${conta.status}">${STATUS[conta.status]}</span></p>
+      <div class="grid g3"><div class="kpi"><span class="lbl">Valor</span><div class="val sm">${brl(conta.Valor)}</div></div><div class="kpi"><span class="lbl">Pago</span><div class="val sm pos">${brl(conta.pago)}</div></div><div class="kpi"><span class="lbl">Restante</span><div class="val sm">${brl(conta.restante)}</div></div></div>
+      <h3>Pagamentos</h3>
+      ${conta.pagamentos.length ? `<table>${conta.pagamentos.map(p => `<tr><td>${dBrY(p.Data)}</td><td>${esc(p.Forma)}</td><td class="r num">${brl(p.Valor)}</td><td class="r"><button class="btn sm ghost danger" data-del="${p.ID}">desfazer</button></td></tr>`).join('')}</table>` : '<div class="empty">Nenhum pagamento ainda.</div>'}
+      ${conta.Obs ? `<p class="muted small">${esc(conta.Obs)}</p>` : ''}
+      <div class="row" style="justify-content:space-between;margin-top:16px"><button class="btn danger" data-excluir>Excluir conta</button><div class="row"><button class="btn" data-editar>Editar</button>${conta.status !== 'paga' ? '<button class="btn pri" data-pagar>Pagar</button>' : ''}</div></div>`);
+    bg.addEventListener('click', async e => {
+      const t = e.target.closest('button') || e.target;
+      if (t.dataset.del) { if (confirm('Desfazer este pagamento?')) { await run('pagamentos.excluir', { ID: t.dataset.del }, 'Pagamento desfeito'); bg.remove(); render(); } }
+      else if (t.hasAttribute('data-excluir')) { if (confirm('Excluir a conta e os pagamentos dela?')) { await run('contas.excluir', { ID: conta.ID }, 'Conta excluída'); bg.remove(); render(); } }
+      else if (t.hasAttribute('data-editar')) { bg.remove(); novaConta(conta); }
+      else if (t.hasAttribute('data-pagar')) { bg.remove(); pagarConta({ ID: conta.ID, d: conta.Descricao, r: conta.restante }); }
+    });
+  };
+  if (c) abrir(c);
+  else call('contas.listar', {}).then(l => { ULTIMAS_CONTAS = l.contas; const x = l.contas.find(y => y.ID === id); if (x) abrir(x); });
+}
+
+function novaRecorrencia(x) {
+  x = x || {};
+  const bg = form(x.ID ? 'Editar recorrência' : 'Conta fixa / parcelamento', [
+    { name: 'Tipo', label: 'Tipo', type: 'select', value: x.Tipo || 'fixa', options: [['fixa', 'Fixa (todo mês: aluguel, internet…)'], ['assinatura', 'Assinatura (dá para cancelar)'], ['parcelada', 'Parcelada (n vezes)']] },
+    { name: 'Descricao', label: 'Descrição', value: x.Descricao },
+    { name: 'Valor', label: 'Valor da parcela / mensal', type: 'money', value: x.Valor ? brlInput(x.Valor) : '' },
+    { name: 'Dia', label: 'Dia do vencimento', type: 'number', value: x.Dia || 10 },
+    { name: 'Categoria', label: 'Categoria', value: x.Categoria || '', list: S.categorias },
+    { name: 'Inicio', label: 'Primeira parcela / início (mês)', type: 'month', value: x.Inicio || (S.comp || hojeIso().slice(0, 7)) },
+    { name: 'Parcelas', label: 'Número de parcelas', type: 'number', value: x.Parcelas || '', show: (x.Tipo === 'parcelada') },
+    { name: 'Fim', label: 'Termina em (opcional)', type: 'month', value: x.Fim || '', show: x.Tipo !== 'parcelada' },
+    { name: 'Ativa', label: 'Ativa', type: 'checkbox', value: x.Ativa !== false },
+    { name: 'aplicarFuturas', label: 'Aplicar mudança às contas futuras ainda não pagas', type: 'checkbox', value: true, show: !!x.ID }
+  ], async fd => { fd.Ativa = !!fd.Ativa; await run('recorrencias.salvar', Object.assign({ ID: x.ID }, fd), 'Salvo'); render(); });
+  const sel = bg.querySelector('[name=Tipo]');
+  const upd = () => { const p = sel.value === 'parcelada'; bg.querySelector('[data-f=Parcelas]').style.display = p ? '' : 'none'; bg.querySelector('[data-f=Fim]').style.display = p ? 'none' : ''; };
+  sel.addEventListener('change', upd); upd();
+}
+
+async function excluirRecorrencia(id) {
+  if (!confirm('Excluir? As contas futuras ainda não pagas somem; as já pagas ficam no histórico.')) return;
+  await run('recorrencias.excluir', { ID: id }, 'Excluída'); render();
+}
+
+function novaReceita() { editarReceita({}); }
+function editarReceita(x) {
+  form(x.ID ? 'Editar receita' : 'Nova receita', [
+    { name: 'Descricao', label: 'Descrição', value: x.Descricao, ph: 'Ex.: Freela, venda, reembolso' },
+    { name: 'Tipo', label: 'Tipo', type: 'select', value: x.Tipo || 'Outro', options: ['Salário', 'Adiantamento', 'Extra', 'Reembolso', 'Rendimento', 'Outro'] },
+    { name: 'Previsto', label: 'Valor', type: 'money', value: x.Previsto ? brlInput(x.Previsto) : '' },
+    { name: 'Data', label: 'Data (prevista ou recebida)', type: 'date', value: x.Data || hojeIso() },
+    { name: 'Recebido', label: 'Já recebido (deixe 0 se ainda vai cair)', type: 'money', value: brlInput(x.Recebido || 0) }
+  ], async fd => { await run('receitas.salvar', Object.assign({ ID: x.ID }, fd), 'Receita salva'); render(); });
+}
+
+function receber(id, previsto) {
+  form('Confirmar recebimento', [{ name: 'Valor', label: 'Valor recebido', type: 'money', value: brlInput(previsto) }],
+    async fd => { await run('receitas.receber', { ID: id, Valor: fd.Valor }, 'Recebido!'); render(); });
+}
+
+function novoGasto(noCartao) {
+  Promise.all([call('config'), call('cartoes.listar')]).then(([cfg, cartoes]) => {
+    S.categorias = cfg.categorias;
+    const cc = cartoes.filter(c => c.Ativo !== false);
+    const bg = form(noCartao ? 'Compra no cartão' : 'Gasto do dia a dia', [
+      { name: 'Valor', label: 'Valor', type: 'money', ph: '0,00' },
+      { name: 'Categoria', label: 'Categoria', value: 'Mercado', list: S.categorias },
+      { name: 'Descricao', label: 'Descrição (opcional)' },
+      { name: 'Data', label: 'Data', type: 'date', value: hojeIso() },
+      { name: 'Forma', label: 'Forma', type: 'select', value: noCartao && cc.length ? 'Cartão de crédito' : 'Pix', options: ['Pix', 'Débito', 'Cartão de crédito', 'Dinheiro', 'Outro'] },
+      { name: 'CartaoID', label: 'Qual cartão', type: 'select', value: noCartao && cc.length ? cc[0].ID : '', options: [['', cc.length ? '— não entra em fatura —' : 'cadastre em Financeiro → Cartões']].concat(cc.map(c => [c.ID, c.Nome + ' (fecha dia ' + c.Fechamento + ')'])), show: !!(noCartao && cc.length) },
+      { name: 'Parcelas', label: 'Parcelas', type: 'select', value: 1, options: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 18, 24].map(n => [n, n === 1 ? 'à vista' : n + 'x']), show: !!(noCartao && cc.length) }
+    ], async fd => { await run('gastos.salvar', fd, fd.CartaoID ? 'Compra lançada na fatura' : 'Gasto lançado'); render(); });
+    const forma = bg.querySelector('[name=Forma]');
+    forma.addEventListener('change', () => {
+      const cartao = forma.value === 'Cartão de crédito' && cc.length;
+      bg.querySelector('[data-f=CartaoID]').style.display = cartao ? '' : 'none';
+      bg.querySelector('[data-f=Parcelas]').style.display = cartao ? '' : 'none';
+      const sel = bg.querySelector('[name=CartaoID]');
+      if (cartao && !sel.value) sel.value = cc[0].ID;
+      if (!cartao) sel.value = '';
+    });
+  });
+}
+
+function ajustarSaldo(v) {
+  form('Saldo da conta agora', [{ name: 'valor', label: 'Quanto você tem hoje (somando as contas)', type: 'money', value: brlInput(v),
+    help: 'Daqui pra frente o app desconta sozinho o que você pagar/gastar e soma o que receber.' }],
+    async fd => { await run('saldo.definir', fd, 'Saldo atualizado'); render(); });
+}
+</script>

@@ -1,0 +1,183 @@
+<script>
+/* ═══════════════ CRÉDITO: empréstimos, financiamentos e consórcios ═══════════════ */
+let CRED = null;
+const TIPO_CT = { emprestimo: 'Empréstimo', financiamento: 'Financiamento', consorcio: 'Consórcio' };
+
+async function vCredito() {
+  CRED = await call('credito.listar');
+  const body = $('#fin-body');
+  body.classList.remove('card');
+  const r = CRED.resumo;
+  const ativos = CRED.lista.filter(c => (c.Status || 'ativo') === 'ativo');
+  const outros = CRED.lista.filter(c => (c.Status || 'ativo') !== 'ativo');
+  body.innerHTML = `
+    <div class="grid g4" style="margin-bottom:14px">
+      <div class="card kpi"><span class="lbl">Saldo devedor</span><div class="val ${r.saldoDevedor ? 'neg' : ''}">${brl(r.saldoDevedor)}</div><div class="note">${r.qtd} contrato(s) ativo(s)</div></div>
+      <div class="card kpi"><span class="lbl">Parcelas deste mês</span><div class="val">${brl(r.parcelasMes)}</div><div class="note">já entram nas contas e na sobra mensal</div></div>
+      <div class="card kpi"><span class="lbl">Juros que ainda faltam</span><div class="val">${brl(r.jurosRestantes)}</div><div class="note">o quanto uma amortização pode cortar</div></div>
+      <div class="card kpi"><span class="lbl">Consórcio a pagar</span><div class="val">${brl(r.consorcioAPagar)}</div><div class="note">parcelas que faltam (sem juros)</div></div>
+    </div>
+    <div class="row between" style="margin:6px 0 10px"><h2 style="margin:0">Contratos</h2>
+      <div class="row"><button class="btn sm" onclick="S.planTab='consorcio';go('planos')">Comparar antes de contratar</button><button class="btn pri sm" onclick="novoContrato()">+ Contrato</button></div></div>
+    ${CRED.lista.length ? '' : `<div class="card empty">Cadastre empréstimos (pessoal, consignado), financiamentos (imóvel, carro) e consórcios.<br>As parcelas entram sozinhas nas Contas, e dá para simular amortizações.</div>`}
+    <div class="grid g2">${ativos.map(cardContrato).join('')}</div>
+    ${outros.length ? `<details style="margin-top:10px"><summary>Quitados ou encerrados (${outros.length})</summary><div class="grid g2" style="margin-top:10px">${outros.map(cardContrato).join('')}</div></details>` : ''}
+    <p class="muted small">Na quitação ou amortização antecipada, o banco tem que abater os juros futuros e não pode cobrar tarifa por isso (CDC art. 52 §2º; Res. CMN 3.516).${CRED.cdiAnualPct ? ' CDI considerado: ' + numBr(CRED.cdiAnualPct, 2) + '% a.a.' : ''}</p>`;
+}
+
+function cardContrato(c) {
+  const r = c.resumo;
+  const cons = r.tipo === 'consorcio';
+  const st = c.Status || 'ativo';
+  const am = c.Amortizacoes || [];
+  return `<div class="card ct-card">
+    <div class="row between"><div><h3 style="margin:0">${esc(c.Nome)}</h3><div class="muted small">${esc(TIPO_CT[r.tipo])}${c.Credor ? ' · ' + esc(c.Credor) : ''}${!cons ? ' · ' + (c.Sistema === 'SAC' ? 'SAC' : 'Price') + ' · ' + numBr(c.TaxaMes, 2) + '% a.m. (' + numBr(r.taxaAnualPct, 1) + '% a.a.)' : ' · adm ' + numBr(c.TaxaAdm, 1) + '% + fundo ' + numBr(c.FundoReserva, 1) + '%'}</div></div>
+      <span class="chip ${st === 'ativo' ? (cons && r.contemplado ? 'ok' : '') : 'paga'}">${st === 'ativo' ? (cons ? (r.contemplado ? 'Contemplado' : 'Aguardando carta') : r.pagas + '/' + r.total) : st === 'quitado' ? 'Quitado' : 'Encerrado'}</span></div>
+    <div class="row between small" style="margin-top:12px"><span>${r.pagas} de ${r.total} parcelas</span><span class="muted">termina em ${r.termino ? compNome(r.termino) : '—'}</span></div>
+    <div class="bar lg"><i style="width:${r.pctPago}%"></i></div>
+    <div class="grid g3 ct-nums">
+      <div><span class="lbl">Parcela ${r.compAtual ? MESES[Number(r.compAtual.slice(5, 7)) - 1] : ''}</span><b class="num">${brl(r.parcelaAtual)}</b></div>
+      <div><span class="lbl">${cons ? 'Falta pagar' : 'Saldo devedor'}</span><b class="num">${brl(cons ? r.aPagar : r.saldoDevedor)}</b></div>
+      <div><span class="lbl">${cons ? (r.contemplado ? 'Carta recebida' : 'Carta hoje') : 'Juros que faltam'}</span><b class="num">${brl(cons ? (r.contemplado ? r.creditoRecebido : r.cartaAtual) : r.jurosRestantes)}</b></div>
+    </div>
+    ${!cons && r.quitarHoje ? `<div class="muted small">Quitar hoje: ~${brl(r.quitarHoje)} (economiza ${brl(r.economiaQuitando)} das parcelas que faltam)</div>` : ''}
+    ${c.dica ? `<div class="tip" style="margin-top:8px"><span class="chip dica">Dica</span><div><p>${esc(c.dica)}</p></div></div>` : ''}
+    ${cons && c.cenarios ? `<details style="margin-top:8px"><summary class="small">Quanto custa, conforme o mês em que a carta sair</summary>
+      <table class="small"><tr><th>Carta no mês</th><th class="r">Carta</th><th class="r">Taxa do fluxo</th></tr>${c.cenarios.map(x => `<tr><td>${x.mes} (${mesCurto(x.comp + '-01')})</td><td class="r num">${brl(x.carta)}</td><td class="r num">${x.taxaAnualPct === null ? '—' : (x.taxaAnualPct >= 0 ? 'custa ' : 'rende ') + numBr(Math.abs(x.taxaAnualPct), 1) + '% a.a.'}</td></tr>`).join('')}</table>
+      <p class="muted tiny">Carta cedo = um crédito barato. Carta no fim = você juntou dinheiro pagando taxa (rende menos que a poupança).</p></details>` : ''}
+    ${am.length ? `<details style="margin-top:8px"><summary class="small">${am.length} amortização(ões) / lance(s)</summary>${am.map(a => `<div class="row between small" style="padding:4px 0"><span>${a.data ? dBrY(a.data) : compNome(a.comp)} · ${a.tipo === 'lanceEmbutido' ? 'lance embutido' : a.tipo === 'lance' ? 'lance' : 'amortização'} · reduz ${a.modo}</span><span class="row"><b class="num">${brl(a.valor)}</b><button class="btn sm ghost danger" onclick="desfazerAmort('${c.ID}','${a.id}')">desfazer</button></span></div>`).join('')}</details>` : ''}
+    <div class="row wrap" style="margin-top:12px">
+      ${st === 'ativo' ? `<button class="btn sm pri" onclick="amortizarContrato('${c.ID}')">${cons ? 'Antecipar / lance' : 'Amortizar'}</button>` : ''}
+      ${st === 'ativo' && cons && !r.contemplado ? `<button class="btn sm" onclick="contemplarContrato('${c.ID}')">Fui contemplado</button>` : ''}
+      <button class="btn sm" onclick="cronogramaContrato('${c.ID}')">Cronograma</button>
+      <button class="btn sm ghost" onclick="novoContrato('${c.ID}')" aria-label="editar">${ic('edit')}</button>
+      <button class="btn sm ghost danger" onclick="excluirContrato('${c.ID}')" aria-label="excluir">${ic('trash')}</button>
+    </div></div>`;
+}
+
+function novoContrato(id) {
+  const c = (id && CRED && CRED.lista.find(x => x.ID === id)) || {};
+  const tipo = c.Tipo || 'emprestimo';
+  const bg = form(c.ID ? 'Editar contrato' : 'Novo empréstimo, financiamento ou consórcio', [
+    { name: 'Tipo', label: 'Tipo', type: 'select', value: tipo, options: [['emprestimo', 'Empréstimo (pessoal, consignado, CDC)'], ['financiamento', 'Financiamento (imóvel, carro)'], ['consorcio', 'Consórcio']] },
+    { name: 'Nome', label: 'Nome', value: c.Nome || '', ph: 'ex.: Consignado CLT, Apê, Consórcio carro' },
+    { name: 'Credor', label: 'Banco / administradora', value: c.Credor || '' },
+    { name: 'Valor', label: tipo === 'consorcio' ? 'Carta de crédito' : 'Valor emprestado / financiado', type: 'money', value: c.Valor ? brlInput(c.Valor) : '' },
+    { name: 'Prazo', label: 'Prazo total (meses)', type: 'number', value: c.Prazo || '' },
+    { name: 'Inicio', label: 'Mês da 1ª parcela', type: 'month', value: c.Inicio || (S.comp || hojeIso().slice(0, 7)) },
+    { name: 'Dia', label: 'Dia do vencimento', type: 'number', value: c.Dia || 10 },
+    { name: 'Sistema', label: 'Sistema de amortização', type: 'select', value: c.Sistema || 'PRICE', options: [['PRICE', 'Price (parcela fixa)'], ['SAC', 'SAC (parcela cai todo mês)']] },
+    { name: 'TaxaMes', label: 'Juros', type: 'dec', value: c.TaxaMes ? String(c.TaxaMes).replace('.', ',') : '', ph: 'ex.: 1,8', help: 'Não sabe a taxa? Deixe em branco e informe a parcela abaixo.' },
+    { name: 'TaxaUnidade', label: 'Juros em', type: 'select', value: 'am', options: [['am', '% ao mês'], ['aa', '% ao ano']] },
+    { name: 'ParcelaInformada', label: 'Parcela do contrato (para achar a taxa)', type: 'money', value: '' },
+    { name: 'Encargos', label: 'Seguro + tarifa por mês', type: 'money', value: c.Encargos ? brlInput(c.Encargos) : '' },
+    { name: 'TaxaAdm', label: 'Taxa de administração (% do total)', type: 'dec', value: c.TaxaAdm ? String(c.TaxaAdm).replace('.', ',') : '15' },
+    { name: 'FundoReserva', label: 'Fundo de reserva (%)', type: 'dec', value: c.FundoReserva ? String(c.FundoReserva).replace('.', ',') : '2' },
+    { name: 'Reajuste', label: 'Reajuste anual da carta (% — INCC/IPCA)', type: 'dec', value: c.Reajuste ? String(c.Reajuste).replace('.', ',') : '4' },
+    { name: 'GerarContas', label: 'Lançar as parcelas em Contas automaticamente', type: 'checkbox', value: c.GerarContas !== false },
+    { name: 'Obs', label: 'Observação', value: c.Obs || '' },
+    { html: '<div id="ct-sim"></div>' }
+  ], async fd => {
+    fd.GerarContas = !!fd.GerarContas;
+    await run('credito.salvar', Object.assign({ ID: c.ID, Status: c.Status }, fd), 'Contrato salvo · parcelas nas Contas');
+    render();
+  }, '', { wide: true, extraBtn: '<button type="button" class="btn" data-simular>Simular</button>' });
+  const campos = { consorcio: ['TaxaAdm', 'FundoReserva', 'Reajuste'], juros: ['Sistema', 'TaxaMes', 'TaxaUnidade', 'ParcelaInformada'] };
+  const sel = bg.querySelector('[name=Tipo]');
+  const upd = () => {
+    const cons = sel.value === 'consorcio';
+    campos.consorcio.forEach(n => { bg.querySelector(`[data-f=${n}]`).style.display = cons ? '' : 'none'; });
+    campos.juros.forEach(n => { bg.querySelector(`[data-f=${n}]`).style.display = cons ? 'none' : ''; });
+    bg.querySelector('[data-f=Valor] span').textContent = cons ? 'Carta de crédito' : 'Valor emprestado / financiado';
+  };
+  sel.addEventListener('change', upd); upd();
+  bg.querySelector('[data-simular]').addEventListener('click', async () => {
+    const fd = lerForm(bg);
+    const out = bg.querySelector('#ct-sim');
+    out.innerHTML = '<div class="loading">Calculando…</div>';
+    try {
+      const s = await call('credito.simular', fd);
+      const r = s.resumo;
+      out.innerHTML = `<div class="sim-box"><div class="grid g3">
+        <div class="kpi"><span class="lbl">1ª parcela</span><div class="val sm">${brl(s.linhas[0] ? s.linhas[0].parcela : 0)}</div><div class="note">última ${brl(s.linhas.length ? s.linhas[s.linhas.length - 1].parcela : 0)}</div></div>
+        <div class="kpi"><span class="lbl">Total pago</span><div class="val sm">${brl(r.totalPago)}</div><div class="note">${r.tipo === 'consorcio' ? 'custo ' + numBr(r.custoTotalPct, 1) + '% sobre a carta' : 'juros ' + brl(r.totalJuros)}</div></div>
+        <div class="kpi"><span class="lbl">${r.tipo === 'consorcio' ? 'Termina' : 'Taxa'}</span><div class="val sm">${r.tipo === 'consorcio' ? compNome(r.termino) : numBr(s.contrato.TaxaMes, 2) + '% a.m.'}</div><div class="note">${r.tipo === 'consorcio' ? '' : numBr(r.taxaAnualPct, 1) + '% a.a.'}</div></div></div></div>`;
+    } catch (e) { out.innerHTML = `<div class="tip"><span class="chip alerta">Erro</span><div><p>${esc(e.message || e)}</p></div></div>`; }
+  });
+}
+
+/** Lê os campos de um formulário do form() sem enviar. */
+function lerForm(bg) {
+  const fd = {};
+  bg.querySelectorAll('[name]').forEach(el => {
+    if (el.type === 'checkbox') fd[el.name] = el.checked;
+    else if (el.inputMode === 'decimal') fd[el.name] = parseNum(el.value);
+    else fd[el.name] = el.value;
+  });
+  return fd;
+}
+
+function amortizarContrato(id) {
+  const c = CRED.lista.find(x => x.ID === id);
+  const cons = c.resumo.tipo === 'consorcio';
+  let modoEscolhido = 'prazo';
+  const bg = form((cons ? 'Antecipar / lance: ' : 'Amortizar: ') + c.Nome, [
+    { name: 'Valor', label: 'Quanto você quer amortizar', type: 'money', value: '' },
+    { name: 'Data', label: 'Quando', type: 'date', value: hojeIso() },
+    { name: 'Forma', label: 'Pago com', type: 'select', value: 'Pix', options: ['Pix', 'Débito', 'Boleto', 'FGTS', 'Outro'] },
+    { html: '<div id="am-sim" class="muted small">Digite o valor para ver as duas opções.</div>' }
+  ], async fd => {
+    await run('credito.amortizar', { ID: id, Valor: fd.Valor, Data: fd.Data, Forma: fd.Forma, modo: modoEscolhido, tipo: cons ? 'lance' : 'extra' }, 'Amortização registrada · contas futuras ajustadas');
+    render();
+  }, `<p class="muted small" style="margin-top:0">Saldo devedor hoje: <b>${brl(cons ? c.resumo.aPagar : c.resumo.saldoDevedor)}</b>. O valor sai do seu saldo como conta paga e as próximas parcelas se ajustam.</p>`, { okLabel: 'Registrar amortização', wide: true });
+  const out = bg.querySelector('#am-sim');
+  const simular = async () => {
+    const fd = lerForm(bg);
+    if (!(fd.Valor > 0)) { out.innerHTML = 'Digite o valor para ver as duas opções.'; return; }
+    try {
+      const s = await call('credito.amortizacao', { ID: id, Valor: fd.Valor, Data: fd.Data });
+      const op = (o, titulo) => `<button type="button" class="opcao ${modoEscolhido === o.modo ? 'on' : ''}" data-modo="${o.modo}">
+        <b>${titulo}</b>${s.melhor === o.modo ? '<span class="chip ok">economiza mais</span>' : ''}
+        <div class="small">${o.modo === 'prazo' ? `termina ${o.mesesAMenos} ${o.mesesAMenos === 1 ? 'mês' : 'meses'} antes (${o.termino ? compNome(o.termino) : '—'})` : `parcela vai de ${brl(o.parcelaAntes)} para <b>${brl(o.novaParcela)}</b>`}</div>
+        <div class="small">${cons ? 'total pago ' + brl(o.totalPago) : 'economia de juros: <b class="pos">' + brl(o.economia) + '</b>'}</div></button>`;
+      out.innerHTML = `<div class="tip"><span class="chip ${s.veredito.nivel}">${esc(s.veredito.titulo)}</span><div><p>${esc(s.veredito.texto)}</p></div></div>
+        <div class="grid g2" style="margin-top:8px">${op(s.prazo, 'Reduzir o prazo')}${op(s.parcela, 'Reduzir a parcela')}</div>`;
+      out.querySelectorAll('[data-modo]').forEach(b => b.addEventListener('click', () => { modoEscolhido = b.dataset.modo; out.querySelectorAll('[data-modo]').forEach(x => x.classList.toggle('on', x === b)); }));
+    } catch (e) { out.innerHTML = `<span class="neg">${esc(e.message || e)}</span>`; }
+  };
+  let t = null;
+  bg.querySelectorAll('[name=Valor],[name=Data]').forEach(el => el.addEventListener('input', () => { clearTimeout(t); t = setTimeout(simular, 350); }));
+}
+
+async function desfazerAmort(id, amortId) {
+  if (!confirm('Desfazer esta amortização? O pagamento dela também é removido.')) return;
+  await run('credito.amortizacao.desfazer', { ID: id, amortId }, 'Amortização desfeita');
+  render();
+}
+
+function contemplarContrato(id) {
+  const c = CRED.lista.find(x => x.ID === id);
+  form('Contemplado: ' + c.Nome, [
+    { name: 'Comp', label: 'Mês da contemplação', type: 'month', value: hojeIso().slice(0, 7) },
+    { name: 'Lance', label: 'Lance (deixe 0 se foi sorteio)', type: 'money', value: '0,00' },
+    { name: 'embutido', label: 'Lance embutido (sai da própria carta, não do bolso)', type: 'checkbox', value: false },
+    { name: 'modo', label: 'O lance reduz', type: 'select', value: 'prazo', options: [['prazo', 'o prazo'], ['parcela', 'a parcela']] }
+  ], async fd => { await run('credito.contemplar', Object.assign({ ID: id }, fd), 'Contemplação registrada'); render(); });
+}
+
+async function excluirContrato(id) {
+  if (!confirm('Excluir o contrato? As parcelas futuras ainda não pagas somem das Contas; as pagas ficam no histórico.')) return;
+  await run('credito.excluir', { ID: id }, 'Contrato excluído'); render();
+}
+
+async function cronogramaContrato(id) {
+  const c = CRED.lista.find(x => x.ID === id);
+  const s = await call('credito.simular', { ID: id });
+  const ls = s.linhas;
+  const hc = CRED.hojeComp;
+  const bg = modal('Cronograma: ' + c.Nome, `<div id="g-ct" style="margin-bottom:8px"></div>${legenda([{ nome: 'Saldo devedor', cor: 'var(--s1)' }])}
+    <div class="scroll scroll-y" style="max-height:52vh"><table class="small"><thead><tr><th>#</th><th>Mês</th><th class="r">Parcela</th>${c.resumo.tipo === 'consorcio' ? '' : '<th class="r">Juros</th>'}<th class="r">Amortização</th><th class="r">Extra</th><th class="r">Saldo</th></tr></thead>
+    <tbody>${ls.map(l => `<tr class="${l.comp < hc ? 'muted' : l.comp === hc ? 'hl' : ''}"><td>${l.k}</td><td>${mesCurto(l.comp + '-01')}</td><td class="r num">${brl(l.parcela)}</td>${c.resumo.tipo === 'consorcio' ? '' : `<td class="r num">${brl(l.juros)}</td>`}<td class="r num">${brl(l.amortizacao)}</td><td class="r num">${l.extra ? brl(l.extra) : ''}${l.credito ? ' <span class="chip ok">carta ' + brl(l.credito) + '</span>' : ''}</td><td class="r num">${brl(l.saldo)}</td></tr>`).join('')}</tbody></table></div>`, true);
+  chartLine(bg.querySelector('#g-ct'), { x: ls.map(l => l.comp), series: [{ nome: 'Saldo devedor', cor: 'var(--s1)', y: ls.map(l => l.saldo), area: true }], fmtY: v => brlCurto(v), fmtX: c2 => mesCurto(c2 + '-01'), altura: 180, zero: true });
+}
+</script>

@@ -1,0 +1,17 @@
+# Lista de PERMISSÃO: só o código vai para o repositório.
+# Planilhas, backups, dados reais, preview gerado e o .clasp.json (scriptId) ficam só na máquina.
+/*
+!/src/
+!/dev/
+!/tests/
+!/package.json
+!/README.md
+!/.gitignore
+!/.clasp.json.example
+
+# arquivos locais com dados reais (ex.: tests/planilha-real.local.test.js)
+*.local.*
+*.xlsx
+*.xls
+*.csv
+*.json.bak

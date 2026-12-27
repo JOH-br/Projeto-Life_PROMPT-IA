@@ -1,0 +1,716 @@
+<script>
+/* ═══════════════ infraestrutura ═══════════════ */
+const NAV = [
+  { id: 'inicio', ic: 'home', nome: 'Início' },
+  { grp: 'Dinheiro' },
+  { id: 'financeiro', ic: 'wallet', nome: 'Financeiro' },
+  { id: 'salario', ic: 'clock', nome: 'Salário & benefícios' },
+  { id: 'investimentos', ic: 'trending-up', nome: 'Investimentos' },
+  { id: 'mercado', ic: 'activity', nome: 'Mercado & análise' },
+  { id: 'planos', ic: 'compass', nome: 'Planos & simuladores' },
+  { grp: 'Vida' },
+  { id: 'metas', ic: 'target', nome: 'Metas' },
+  { id: 'habitos', ic: 'heart', nome: 'Hábitos & saúde' },
+  { id: 'tarefas', ic: 'check-square', nome: 'Tarefas' },
+  { id: 'compras', ic: 'cart', nome: 'Compras' },
+  { id: 'agenda', ic: 'calendar', nome: 'Agenda' },
+  { id: 'documentos', ic: 'file', nome: 'Documentos' },
+  { id: 'notas', ic: 'sticky', nome: 'Notas' },
+  { grp: 'Mente' },
+  { id: 'ideias', ic: 'bulb', nome: 'Ideias' },
+  { id: 'assistente', ic: 'sparkles', nome: 'Assistente' },
+  { grp: 'Sistema' },
+  { id: 'modulos', ic: 'grid', nome: 'Módulos & backup' }
+];
+const BOTTOM = ['inicio', 'financeiro', 'investimentos', 'salario'];
+const VIEWS = {};
+const S = { view: 'inicio', comp: null, hoje: null, finTab: 'contas', salTab: 'folha', invTab: 'carteira', planTab: 'financiamento', vidaTab: 'habitos', categorias: [], salCfgAberta: false, chat: [], alertas: 0, ticker: null };
+try { const v = localStorage.getItem('life-view'); if (v) S.view = v; } catch (e) { /* sem localStorage */ }
+
+/* ── chamadas ao servidor, com cache no navegador ──
+ * Leituras: a tela já visitada abre na hora com o que está guardado e, se o dado tiver mais de 30 s,
+ * pergunta ao servidor em segundo plano — se mudou, redesenha (nunca com modal aberto ou campo em edição).
+ * Gravações: limpam o cache e, logo depois, pré-carregam de novo as telas principais. */
+const LEITURAS = new Set(['painel', 'config', 'saldo.atual', 'contas.listar', 'receitas.listar', 'gastos.listar', 'salario.calcular', 'beneficios',
+  'inv.carteira', 'mkt.buscar', 'mkt.analisar', 'mkt.macro', 'mkt.watch.listar', 'mkt.eventos', 'mkt.alertas', 'rotina.status',
+  'planos.capacidade', 'planos.simular', 'planos.listar', 'ideias.listar', 'metas.listar', 'habitos.listar', 'saude.listar',
+  'docs.listar', 'notas.listar', 'agenda', 'itens.listar', 'dividas.listar',
+  'credito.listar', 'credito.simular', 'credito.amortizacao', 'credito.comparar',
+  'extrato.previa', 'cartoes.listar', 'orcamento', 'ponto.espelho', 'salario.he', 'inv.nota.previa', 'inv.ir', 'inv.rebalancear',
+  'mkt.noticias.ia', 'mkt.comparar', 'metas.revisao', 'saude.extras', 'compras.precos', 'assistente.matinal', 'matinal.status', 'telegram.status']);
+const NAO_GUARDAR = new Set(['mkt.analisar', 'mkt.buscar', 'planos.simular', 'credito.simular', 'credito.amortizacao', 'credito.comparar',
+  'extrato.previa', 'ponto.espelho', 'salario.he', 'inv.nota.previa', 'inv.rebalancear', 'mkt.comparar', 'assistente.matinal', 'telegram.status']);  // grandes ou de uso único: só na memória
+const CACHE = {};        // chave → { t: quando veio do servidor (0 = guardado de outra visita), s: JSON, dia }
+const PEND = {};         // chave → promessa em andamento (evita pedir a mesma coisa duas vezes)
+const CACHE_LS = 'life-cache-v1';
+const FRESCO_MS = 30000;
+let pendentes = 0;
+let GERACAO = 0;         // sobe a cada gravação: respostas pedidas antes dela não entram no cache
+
+function chamarServidor(acao, payload) {
+  pendentes++; barraCarregando();
+  return new Promise((resolve, reject) => {
+    const fim = () => { pendentes--; barraCarregando(); };
+    const done = res => {
+      fim();
+      const r = typeof res === 'string' ? JSON.parse(res) : res;
+      if (r.ok) resolve({ data: r.data, s: typeof res === 'string' ? JSON.stringify(r.data) : null }); else reject(new Error(r.erro));
+    };
+    if (window.google && google.script && google.script.run) {
+      google.script.run.withSuccessHandler(done).withFailureHandler(e => { fim(); reject(e); }).api(acao, JSON.stringify(payload || {}));
+    } else if (window.LifeLocal) {
+      setTimeout(() => { try { done(window.LifeLocal.call(acao, payload || {})); } catch (e) { fim(); reject(e); } }, 40);
+    } else { fim(); reject(new Error('Sem backend')); }
+  });
+}
+
+function call(acao, payload) {
+  if (!LEITURAS.has(acao)) {
+    return chamarServidor(acao, payload).then(r => { limparCache(); agendarPreCarga(4000, false); return r.data; });
+  }
+  const k = acao + '|' + JSON.stringify(payload || {});
+  const viewNaHora = S.view;
+  const c = CACHE[k];
+  if (c) {
+    if (Date.now() - c.t > FRESCO_MS) revalidar(k, acao, payload, viewNaHora);
+    return Promise.resolve(JSON.parse(c.s));
+  }
+  // Sem cache: busca. Se o usuário trocou de tela no meio, a resposta não desenha a tela antiga por cima.
+  return buscar(k, acao, payload).then(d => (S.view === viewNaHora ? d : new Promise(() => {})));
+}
+
+function buscar(k, acao, payload) {
+  if (!PEND[k]) {
+    const ger = GERACAO;
+    const pr = chamarServidor(acao, payload).then(r => {
+      const s = r.s || JSON.stringify(r.data);
+      if (ger === GERACAO) { CACHE[k] = { t: Date.now(), s, dia: hojeLocal() }; guardarCache(); }
+      return s;
+    }).finally(() => { if (PEND[k] === pr) delete PEND[k]; });
+    PEND[k] = pr;
+  }
+  return PEND[k].then(s => JSON.parse(s));
+}
+
+function revalidar(k, acao, payload, viewNaHora) {
+  if (PEND[k]) return;
+  const antes = CACHE[k] && CACHE[k].s;
+  buscar(k, acao, payload).then(() => {
+    if (!CACHE[k] || CACHE[k].s === antes) return;          // nada mudou
+    if (S.view !== viewNaHora || ocupado()) return;          // trocou de tela ou está editando: usa na próxima vez
+    clearTimeout(revalidar.t);
+    revalidar.t = setTimeout(() => { if (!ocupado()) render(); }, 60);
+  }).catch(() => { /* fica com o que tinha */ });
+}
+
+/** Modal aberto ou campo em edição: não redesenha por baixo do usuário. */
+function ocupado() {
+  if (document.querySelector('.modal-bg, .sheet')) return true;
+  const a = document.activeElement;
+  return !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.closest('#main'));
+}
+
+function limparCache() {
+  GERACAO++;
+  Object.keys(CACHE).forEach(k => delete CACHE[k]);
+  Object.keys(PEND).forEach(k => delete PEND[k]);
+  try { localStorage.removeItem(CACHE_LS); } catch (e) { /* */ }
+}
+
+function hojeLocal() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+
+function guardarCache() {
+  if (window.LifeLocal) return;
+  clearTimeout(guardarCache.t);
+  guardarCache.t = setTimeout(() => {
+    const out = {};
+    let total = 0;
+    Object.keys(CACHE).forEach(k => {
+      const acao = k.split('|')[0];
+      const c = CACHE[k];
+      if (NAO_GUARDAR.has(acao) || c.s.length > 400000 || total + c.s.length > 3000000) return;
+      out[k] = { s: c.s, dia: c.dia };
+      total += c.s.length;
+    });
+    try { localStorage.setItem(CACHE_LS, JSON.stringify(out)); } catch (e) { try { localStorage.removeItem(CACHE_LS); } catch (e2) { /* */ } }
+  }, 800);
+}
+
+/** Na abertura: o que ficou guardado da última visita aparece na hora (e é conferido em seguida). */
+(function carregarCacheGuardado() {
+  if (window.LifeLocal) return;
+  try {
+    const g = JSON.parse(localStorage.getItem(CACHE_LS) || '{}');
+    const hoje = hojeLocal();
+    Object.keys(g).forEach(k => {
+      const e = g[k];
+      if (!e || !e.s) return;
+      const idade = (new Date(hoje) - new Date(e.dia || '2000-01-01')) / 864e5;
+      if (idade > 3 || (k.indexOf('painel|') === 0 && e.dia !== hoje)) return;   // o painel de outro dia mudaria o mês
+      CACHE[k] = { t: 0, s: e.s, dia: e.dia };
+    });
+  } catch (e) { /* sem cache */ }
+})();
+
+/** Pré-carrega as telas principais em segundo plano (3 de cada vez). */
+function agendarPreCarga(ms, completo) {
+  clearTimeout(agendarPreCarga.t);
+  agendarPreCarga.t = setTimeout(() => preCarregar(completo !== false), ms || 1200);
+}
+async function preCarregar(completo) {
+  if (!S.comp) return;
+  const ger = GERACAO;
+  const comp = { comp: S.comp };
+  // Depois de uma gravação: só as telas principais (sem a carteira, que segura o lock buscando cotações).
+  const lista = completo ? [['painel'], ['config'], ['salario.calcular', comp], ['contas.listar', comp], ['receitas.listar', comp], ['gastos.listar', comp],
+    ['inv.carteira', {}], ['beneficios', { ferias: null, rescisao: null }], ['metas.listar'], ['habitos.listar'], ['saude.listar'],
+    ['itens.listar', { modulo: 'tarefas' }], ['itens.listar', { modulo: 'compras' }], ['ideias.listar'], ['agenda', { dias: 60 }],
+    ['docs.listar'], ['notas.listar'], ['mkt.watch.listar'], ['mkt.macro'], ['planos.listar'], ['dividas.listar'], ['credito.listar']]
+    : [['painel'], ['salario.calcular', comp], ['contas.listar', comp], ['config'], ['receitas.listar', comp], ['gastos.listar', comp]];
+  const falta = lista.filter(([a, p]) => { const c = CACHE[a + '|' + JSON.stringify(p || {})]; return !c || Date.now() - c.t > FRESCO_MS; });
+  for (let i = 0; i < falta.length; i += 3) {
+    if (ger !== GERACAO) return;   // houve gravação no meio: a próxima pré-carga recomeça
+    await Promise.all(falta.slice(i, i + 3).map(([a, p]) => buscar(a + '|' + JSON.stringify(p || {}), a, p).catch(() => null)));
+  }
+}
+
+function barraCarregando() {
+  let b = document.getElementById('carregando');
+  if (!b) { b = document.createElement('div'); b.id = 'carregando'; document.body.appendChild(b); }
+  clearTimeout(barraCarregando.t);
+  if (pendentes > 0) barraCarregando.t = setTimeout(() => b.classList.add('on'), 250);
+  else b.classList.remove('on');
+  if (window.Lumi) Lumi.carregando(pendentes > 0);
+}
+
+const $ = sel => document.querySelector(sel);
+const esc = s => String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const brl = n => {
+  const v = Math.round((Number(n) || 0) * 100) / 100;
+  return (v < 0 ? '-' : '') + 'R$ ' + Math.abs(v).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+};
+const brlCurto = n => {
+  const a = Math.abs(n || 0), s = n < 0 ? '-' : '';
+  if (a >= 1e6) return s + 'R$ ' + (a / 1e6).toFixed(1).replace('.', ',') + ' mi';
+  if (a >= 1e4) return s + 'R$ ' + Math.round(a / 1e3) + ' mil';
+  if (a >= 1e3) return s + 'R$ ' + (a / 1e3).toFixed(1).replace('.', ',') + ' mil';
+  return s + 'R$ ' + Math.round(a);
+};
+const numBr = (n, d) => (Number(n) || 0).toLocaleString('pt-BR', { minimumFractionDigits: d === undefined ? 2 : d, maximumFractionDigits: d === undefined ? 2 : d });
+function preco(n, moeda) { return (moeda === 'USD' ? 'US$ ' : 'R$ ') + (Math.abs(n) >= 1000 ? numBr(n, 0) : numBr(n, Math.abs(n) < 1 ? 4 : 2)); }
+const pct = (n, d) => (n === null || n === undefined || isNaN(n)) ? '—' : (n > 0 ? '+' : '') + numBr(n, d === undefined ? 1 : d) + '%';
+const cls = n => (n > 0 ? 'pos' : n < 0 ? 'neg' : '');
+const brlInput = n => (Number(n) || 0).toFixed(2).replace('.', ',');
+const dBr = iso => iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) : '';
+const dBrY = iso => iso ? dBr(iso) + '/' + iso.slice(0, 4) : '';
+const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+const MESES_L = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const compNome = c => MESES_L[Number(c.slice(5, 7)) - 1] + ' ' + c.slice(0, 4);
+const mesCurto = iso => MESES[Number(iso.slice(5, 7)) - 1] + '/' + iso.slice(2, 4);
+const compAdd = (c, n) => { const d = new Date(Number(c.slice(0, 4)), Number(c.slice(5, 7)) - 1 + n, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
+const fmtMin = m => { const a = Math.round(Math.abs(m || 0)); return (m < 0 ? '-' : '') + Math.floor(a / 60) + ':' + String(a % 60).padStart(2, '0'); };
+const hmToMin = s => { const m = String(s || '').match(/^(\d{1,2})[:h]?(\d{2})?$/); return m ? Number(m[1]) * 60 + Number(m[2] || 0) : 0; };
+const parseNum = s => Number(String(s === undefined || s === null ? '' : s).replace(/\s|R\$/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')) || 0;
+const DIAS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+const STATUS = { aberta: 'Aberta', parcial: 'Parcial', paga: 'Paga', vencida: 'Vencida' };
+const NIVEL = { alerta: 'Alerta', aviso: 'Atenção', dica: 'Dica', ok: 'Ok' };
+const NIVEL_IC = new Proxy({}, { get: (o, n) => nivelIc(n) });   // NIVEL_IC[nivel] → selo SVG
+/** “3 dias seguidos”, “1 semana seguida”. */
+function sequenciaTxt(n, u) { const sem = /^semana/.test(u); return n + ' ' + (n === 1 ? u.replace(/s$/, '') : u) + ' ' + (sem ? (n === 1 ? 'seguida' : 'seguidas') : (n === 1 ? 'seguido' : 'seguidos')); }
+function hojeIso() { return S.hoje || new Date().toISOString().slice(0, 10); }
+
+function toast(msg, err, acao) {
+  document.querySelectorAll('.toast').forEach(t => t.remove());
+  const t = document.createElement('div');
+  t.className = 'toast' + (err ? ' err' : '');
+  t.setAttribute('role', err ? 'alert' : 'status');
+  t.insertAdjacentHTML('afterbegin', ic(err ? 'alert' : 'check'));
+  if (window.Lumi) Lumi.reagir(err ? 'triste' : 'feliz', err ? msg : null);
+  msg = String(msg).replace(/^✓\s*/, '');
+  const span = document.createElement('span');
+  span.textContent = msg;
+  t.appendChild(span);
+  if (acao) {
+    const b = document.createElement('button');
+    b.textContent = acao.label;
+    b.onclick = () => { t.remove(); acao.fn(); };
+    t.appendChild(b);
+  }
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), acao ? 7000 : err ? 4500 : 2200);
+}
+
+async function run(acao, payload, okMsg) {
+  // o botão que disparou a ação mostra o carregando (o do formulário já cuida do dele)
+  const a = document.activeElement;
+  const btn = a && a.tagName === 'BUTTON' && a.type !== 'submit' && !a.classList.contains('is-loading') ? a : null;
+  if (btn) btn.classList.add('is-loading');
+  try {
+    const r = await call(acao, payload);
+    if (okMsg) toast(okMsg);
+    return r;
+  } catch (e) {
+    toast(e.message || String(e), true);
+    throw e;
+  } finally { if (btn) btn.classList.remove('is-loading'); }
+}
+
+function monthNav() {
+  return `<span class="monthnav"><button class="btn ghost sm" onclick="mudaMes(-1)" aria-label="mês anterior">${ic('chevron-left')}</button><b>${compNome(S.comp)}</b><button class="btn ghost sm" onclick="mudaMes(1)" aria-label="próximo mês">${ic('chevron-right')}</button></span>`;
+}
+function mudaMes(n) { S.comp = compAdd(S.comp, n); render(); }
+
+/** Abas: [id, nome] ou [id, nome, ícone]. */
+function tabs(lista, atual, campo) {
+  return `<div class="tabs" role="tablist">${lista.map(([id, n, i]) => `<button role="tab" aria-selected="${atual === id}" class="${atual === id ? 'on' : ''}" onclick="S['${campo}']='${id}';render()">${i ? ic(i) : ''}${n}</button>`).join('')}</div>`;
+}
+
+/* ── formulário genérico em modal ── */
+function form(titulo, campos, onSubmit, extra, opts) {
+  const bg = document.createElement('div');
+  bg.className = 'modal-bg';
+  const html = campos.map(c => {
+    if (c.html) return c.html;
+    const v = c.value === undefined || c.value === null ? '' : c.value;
+    let input;
+    if (c.type === 'select') input = `<select name="${c.name}">${c.options.map(o => { const [val, lab] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(val)}" ${String(val) === String(v) ? 'selected' : ''}>${esc(lab)}</option>`; }).join('')}</select>`;
+    else if (c.type === 'textarea') input = `<textarea name="${c.name}" rows="${c.rows || 5}" placeholder="${esc(c.ph || '')}">${esc(v)}</textarea>`;
+    else if (c.type === 'checkbox') input = `<input type="checkbox" name="${c.name}" ${v ? 'checked' : ''} style="width:auto">`;
+    else input = `<input name="${c.name}" type="${c.type === 'money' ? 'text' : (c.type || 'text')}" ${c.type === 'money' || c.type === 'dec' ? 'inputmode="decimal"' : ''} value="${esc(v)}" placeholder="${esc(c.ph || '')}" ${c.list ? `list="dl-${c.name}"` : ''} ${c.step ? `step="${c.step}"` : ''}>${c.list ? `<datalist id="dl-${c.name}">${c.list.map(o => `<option value="${esc(o)}">`).join('')}</datalist>` : ''}`;
+    return `<label class="f" ${c.show === false ? 'style="display:none"' : ''} data-f="${c.name}"><span>${esc(c.label)}</span>${input}${c.help ? `<small>${esc(c.help)}</small>` : ''}</label>`;
+  }).join('');
+  bg.innerHTML = `<form class="modal ${opts && opts.wide ? 'wide' : ''}"><div class="row between" style="margin-bottom:14px"><h2 style="margin:0">${esc(titulo)}</h2><button type="button" class="btn ghost sm" data-x aria-label="fechar">${ic('x')}</button></div>${extra || ''}${html}<div class="row" style="justify-content:flex-end;margin-top:6px">${opts && opts.extraBtn ? opts.extraBtn : ''}<button type="button" class="btn" data-x>Cancelar</button><button class="btn pri" type="submit">${opts && opts.okLabel ? esc(opts.okLabel) : 'Salvar'}</button></div></form>`;
+  const close = () => bg.remove();
+  bg.addEventListener('click', e => { if (e.target === bg || e.target.closest('[data-x]')) close(); });
+  bg.querySelector('form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const fd = {};
+    campos.forEach(c => {
+      if (!c.name) return;
+      const el = bg.querySelector(`[name="${c.name}"]`);
+      if (!el) return;
+      fd[c.name] = c.type === 'checkbox' ? el.checked : (c.type === 'money' || c.type === 'dec') ? parseNum(el.value) : el.value;
+    });
+    const btn = bg.querySelector('button[type=submit]');
+    btn.disabled = true; btn.classList.add('is-loading');
+    try { await onSubmit(fd, bg); close(); } catch (err) { btn.disabled = false; btn.classList.remove('is-loading'); }
+  });
+  document.body.appendChild(bg);
+  const first = bg.querySelector('input:not([type=checkbox]),select,textarea');
+  if (first && window.innerWidth > 760) first.focus();
+  return bg;
+}
+
+function modal(titulo, html, wide) {
+  const bg = document.createElement('div');
+  bg.className = 'modal-bg';
+  bg.innerHTML = `<div class="modal ${wide ? 'wide' : ''}"><div class="row between" style="margin-bottom:10px"><h2 style="margin:0">${esc(titulo)}</h2><button class="btn ghost sm" data-x aria-label="fechar">${ic('x')}</button></div>${html}</div>`;
+  bg.addEventListener('click', e => { if (e.target === bg || e.target.closest('[data-x]')) bg.remove(); });
+  document.body.appendChild(bg);
+  return bg;
+}
+
+async function excluir(acao, id, msg) {
+  if (!confirm(msg || 'Excluir?')) return;
+  await run(acao, { ID: id }, 'Excluído'); render();
+}
+
+/* ═══════════════ navegação ═══════════════ */
+function renderNav() {
+  const side = NAV.map(n => n.grp ? `<div class="grp">${n.grp}</div>` :
+    `<a class="${S.view === n.id ? 'on' : ''}" onclick="go('${n.id}')" ${S.view === n.id ? 'aria-current="page"' : ''}><span class="ic">${ic(n.ic)}</span>${n.nome}${n.id === 'mercado' && S.alertas ? `<span class="badge">${S.alertas}</span>` : ''}</a>`).join('');
+  $('#side').innerHTML = `<div class="logo" onclick="go('inicio')">${logoMark()}<span>Life</span></div>${side}
+    <div class="side-foot"><button class="icon-btn" onclick="alternarTema()" title="Tema claro/escuro" aria-label="Tema claro ou escuro">${ic(temaEscuro() ? 'sun' : 'moon')}</button>
+      <button class="icon-btn" onclick="Lumi && Lumi.alternar()" title="Mostrar/esconder o Lumi" aria-label="Mostrar ou esconder o assistente Lumi">${ic('smile')}</button></div>`;
+  const item = id => NAV.find(n => n.id === id);
+  const curto = { inicio: 'Início', financeiro: 'Finanças', investimentos: 'Investir', salario: 'Salário' };
+  $('#bottom').innerHTML = BOTTOM.map(id => `<a class="${S.view === id ? 'on' : ''}" onclick="go('${id}')"><span class="ic">${ic(item(id).ic)}</span>${curto[id]}</a>`).join('') +
+    `<a class="${BOTTOM.indexOf(S.view) < 0 ? 'on' : ''}" onclick="abrirMais()"><span class="ic">${ic('grid')}</span>Mais</a>`;
+  renderTopo();
+}
+function renderTopo() {
+  const t = $('#top');
+  if (!t) return;
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform || '');
+  t.innerHTML = `<div class="mlogo" onclick="go('inicio')">${logoMark()}Life</div>
+    <button class="busca-btn" onclick="abrirPaleta()" aria-label="Buscar ou lançar">${ic('search')}<span>Ir para… ou lançar “paguei 120 de luz”</span><kbd>${mac ? '⌘' : 'Ctrl'} K</kbd></button>
+    <div class="top-acts">
+      <button class="icon-btn" onclick="go('mercado')" title="Alertas do mercado" aria-label="Alertas do mercado">${ic('bell')}${S.alertas ? `<span class="badge">${S.alertas}</span>` : ''}</button>
+      <button class="icon-btn" onclick="alternarTema()" title="Tema" aria-label="Tema claro ou escuro">${ic(temaEscuro() ? 'sun' : 'moon')}</button>
+    </div>`;
+}
+function abrirMais() {
+  const bg = document.createElement('div');
+  bg.className = 'sheet';
+  bg.innerHTML = `<div>${NAV.filter(n => n.id).map(n => `<a class="${S.view === n.id ? 'on' : ''}" data-go="${n.id}"><span class="ic">${ic(n.ic)}</span>${n.nome.split(' &')[0]}</a>`).join('')}</div>`;
+  bg.addEventListener('click', e => { const a = e.target.closest('[data-go]'); bg.remove(); if (a) go(a.dataset.go); });
+  document.body.appendChild(bg);
+}
+function go(v) {
+  if (S.view !== v) $('#main').innerHTML = esqueleto(v);   // aparece só se os dados não estiverem no cache
+  S.view = v; try { localStorage.setItem('life-view', v); } catch (e) { /* */ } window.scrollTo(0, 0); render();
+}
+function esqueleto(v) {
+  const n = (NAV.find(x => x.id === v) || {}).nome || '';
+  const kpi = '<div class="card"><div class="sk-line w40"></div><div class="sk-line big"></div><div class="sk-line w60"></div></div>';
+  return `<div class="row between" style="margin-bottom:16px"><h1>${esc(n)}</h1></div><div class="grid g4 skel">${kpi.repeat(4)}</div>
+    <div class="grid g2 skel" style="margin-top:16px"><div class="card" style="min-height:250px"><div class="sk-line w40"></div></div><div class="card" style="min-height:250px"><div class="sk-line w60"></div><div class="sk-line w80"></div><div class="sk-line w60"></div></div></div>`;
+}
+
+/* ── tema ── */
+function temaEscuro() {
+  const t = document.documentElement.getAttribute('data-tema');
+  return t ? t === 'escuro' : !!(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+}
+function alternarTema() {
+  const novo = temaEscuro() ? 'claro' : 'escuro';
+  document.documentElement.setAttribute('data-tema', novo);
+  try { localStorage.setItem('life-tema', novo); } catch (e) { /* */ }
+  renderNav();
+  CHARTS.forEach(c => { if (document.body.contains(c.el)) c.draw(); });
+  if (window.Lumi) Lumi.tema();
+}
+
+let VISTA_ANTERIOR = null;
+async function render() {
+  renderNav();
+  CHARTS.length = 0;
+  const fn = VIEWS[S.view] || VIEWS.inicio;
+  const nova = VISTA_ANTERIOR !== S.view;
+  try { await fn(); } catch (e) { $('#main').innerHTML = `${demoBanner()}<div class="card"><b>Erro:</b> ${esc(e.message || e)}</div>`; }
+  const m = $('#main');
+  if (nova) {
+    // entrada da tela: cartões sobem em sequência e os números contam até o valor
+    m.classList.remove('view-in'); void m.offsetWidth; m.classList.add('view-in');
+    contarNumeros(m);
+    if (window.Lumi) Lumi.tela(S.view);
+  }
+  VISTA_ANTERIOR = S.view;
+  if (!render.feito) { render.feito = true; agendarPreCarga(1200); fecharSplash(); }
+}
+
+function fecharSplash() {
+  const sp = document.getElementById('splash');
+  if (!sp) return;
+  sp.classList.add('fora');
+  setTimeout(() => sp.remove(), 600);
+  if (window.Lumi) Lumi.splashFim();
+}
+
+/** Valores em R$ dos KPIs contam de 0 até o número (só na entrada da tela). */
+function contarNumeros(raiz) {
+  if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  raiz.querySelectorAll('.kpi .val').forEach(el => {
+    if (el.children.length) return;
+    const txt = el.textContent.trim();
+    const m = txt.match(/^(-?)R\$ ([\d.]+),(\d{2})$/);
+    if (!m) return;
+    const alvo = (m[1] ? -1 : 1) * Number(m[2].replace(/\./g, '') + '.' + m[3]);
+    if (!alvo) return;
+    const t0 = performance.now(), dur = 700;
+    const passo = t => {
+      const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+      el.textContent = k < 1 ? brl(alvo * e) : txt;
+      if (k < 1) requestAnimationFrame(passo);
+    };
+    requestAnimationFrame(passo);
+  });
+}
+
+/* ── paleta de comandos (Ctrl K): ir para uma tela ou lançar por texto ── */
+const ATALHOS = [
+  { t: 'Nova conta a pagar', i: 'receipt', fn: () => { go('financeiro'); setTimeout(() => novaConta(), 300); } },
+  { t: 'Novo gasto', i: 'cash', fn: () => novoGasto() },
+  { t: 'Nova receita', i: 'trending-up', fn: () => novaReceita() },
+  { t: 'Empréstimo, financiamento ou consórcio', i: 'layers', fn: () => { S.finTab = 'credito'; go('financeiro'); } },
+  { t: 'Comparar consórcio × financiar × juntar', i: 'car', fn: () => { S.planTab = 'consorcio'; go('planos'); } },
+  { t: 'Falar com o Lumi', i: 'sparkles', fn: () => window.Lumi && Lumi.abrirChat() },
+  { t: 'Alternar tema claro/escuro', i: 'moon', fn: () => alternarTema() }
+];
+function abrirPaleta() {
+  if (document.querySelector('.pal-bg')) return;
+  const bg = document.createElement('div');
+  bg.className = 'pal-bg';
+  bg.innerHTML = `<div class="pal" role="dialog" aria-label="Buscar ou lançar"><div class="pal-in">${ic('search')}<input placeholder="Ir para uma tela, ação, ou lançar: “gastei 35 no uber”" aria-label="Buscar"><kbd>Esc</kbd></div><div class="pal-list"></div></div>`;
+  document.body.appendChild(bg);
+  const inp = bg.querySelector('input'), list = bg.querySelector('.pal-list');
+  let itens = [], sel = 0;
+  const norm = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const pinta = () => {
+    const q = norm(inp.value.trim());
+    const telas = NAV.filter(n => n.id && (!q || norm(n.nome).includes(q))).map(n => ({ g: 'Telas', t: n.nome, i: n.ic, fn: () => go(n.id) }));
+    const acoes = ATALHOS.filter(a => !q || norm(a.t).includes(q)).map(a => Object.assign({ g: 'Ações' }, a));
+    itens = (q ? [{ g: 'Lançar ou perguntar', t: 'Lançar “' + inp.value.trim() + '”', d: 'vira lançamento (com desfazer) ou pergunta para o Lumi', i: 'zap', fn: () => lancarTexto(inp.value.trim()) }] : []).concat(telas, acoes);
+    sel = Math.min(sel, itens.length - 1);
+    let g = '';
+    list.innerHTML = itens.map((it, k) => (it.g !== g ? `<div class="pal-grp">${(g = it.g)}</div>` : '') + `<div class="pal-it ${k === sel ? 'on' : ''}" data-k="${k}"><span class="mod-ic">${ic(it.i)}</span><div class="grow"><b>${esc(it.t)}</b>${it.d ? `<small>${esc(it.d)}</small>` : ''}</div>${k === sel ? ic('arrow-right', 'sm') : ''}</div>`).join('');
+  };
+  const fechar = () => bg.remove();
+  const exec = k => { const it = itens[k]; if (!it) return; fechar(); it.fn(); };
+  inp.addEventListener('input', () => { sel = 0; pinta(); });
+  inp.addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown') { sel = Math.min(itens.length - 1, sel + 1); pinta(); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { sel = Math.max(0, sel - 1); pinta(); e.preventDefault(); }
+    else if (e.key === 'Enter') { exec(sel); e.preventDefault(); }
+    else if (e.key === 'Escape') fechar();
+  });
+  list.addEventListener('click', e => { const it = e.target.closest('[data-k]'); if (it) exec(Number(it.dataset.k)); });
+  bg.addEventListener('click', e => { if (e.target === bg) fechar(); });
+  pinta(); inp.focus();
+}
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); abrirPaleta(); }
+  if (e.key === 'Escape') { const m = document.querySelector('.modal-bg'); if (m) m.remove(); }
+});
+async function lancarTexto(texto) {
+  if (!texto) return;
+  const r = await run('cmd.executar', { texto });
+  if (!r.entendeu) { if (window.Lumi) { Lumi.abrirChat(); Lumi.perguntar(texto); } else { S.chat.push({ de: 'me', txt: texto }); go('assistente'); perguntarIa(texto); } return; }
+  if (!r.ok) { toast(r.resumo, true); return; }
+  toast(r.resumo, false, r.desfazer && r.desfazer.length ? { label: 'Desfazer', fn: async () => { await run('cmd.desfazer', { desfazer: r.desfazer }, 'Desfeito'); render(); } } : null);
+  render();
+}
+
+function demoBanner() {
+  if (!window.LifeLocal) return '';
+  return LifeLocal.reais
+    ? `<div class="demo"><span>Preview local: ${window.LIFE_CONTAS_REAIS ? 'ponto, salário, contas e dívidas são os seus dados das planilhas; carteira, metas, hábitos e ideias são exemplos.' : 'ponto e salário são os seus dados da planilha; contas, carteira, metas, hábitos e ideias são exemplos.'} Cotações e notícias gravadas em ${esc(LifeLocal.gravadoEm || '')}.</span><button class="btn sm" onclick="LifeLocal.reset();limparCache();render()">Recomeçar</button></div>`
+    : `<div class="demo"><span>Modo preview local — dados de exemplo guardados só neste navegador.</span><button class="btn sm" onclick="LifeLocal.reset();limparCache();render()">Recomeçar exemplo</button></div>`;
+}
+
+/* ── lançamento por texto (barra do Início e do Assistente) ── */
+function cmdBar(ph) {
+  return `<form class="cmdbar" onsubmit="enviarComando(event)">${ic('zap')}<input name="t" placeholder="${esc(ph || 'Lance por texto: “paguei 120 de luz”, “gastei 35 no uber”, “peso 78,4”, “ponto 21:50 06:57”…')}" autocomplete="off" aria-label="Lançar por texto"><button class="btn pri">${ic('send', 'sm')}Lançar</button></form>`;
+}
+async function enviarComando(e) {
+  e.preventDefault();
+  const inp = e.target.elements.t;
+  const texto = inp.value.trim();
+  if (!texto) return;
+  const r = await run('cmd.executar', { texto });
+  if (!r.entendeu) {
+    // não é um lançamento: vira pergunta para o Lumi
+    inp.value = '';
+    if (window.Lumi) { Lumi.abrirChat(); Lumi.perguntar(texto); return; }
+    S.chat.push({ de: 'me', txt: texto });
+    go('assistente');
+    perguntarIa(texto);
+    return;
+  }
+  inp.value = '';
+  if (!r.ok) { toast(r.resumo, true); return; }
+  toast(r.resumo, false, r.desfazer && r.desfazer.length ? { label: 'Desfazer', fn: async () => { await run('cmd.desfazer', { desfazer: r.desfazer }, 'Desfeito'); render(); } } : null);
+  render();
+}
+
+/* ═══════════════ gráficos (SVG) ═══════════════ */
+const CHARTS = [];
+let resizeT = null;
+window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => CHARTS.forEach(c => { if (document.body.contains(c.el)) c.draw(); }), 150); });
+
+function niceTicks(min, max, n) {
+  const span = max - min || Math.abs(max) || 1;
+  const step0 = span / (n || 4);
+  const mag = Math.pow(10, Math.floor(Math.log10(step0)));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= step0) || step0;
+  const out = [];
+  for (let v = Math.ceil(min / step) * step; v <= max + 1e-9; v += step) out.push(Math.abs(v) < 1e-9 ? 0 : v);
+  return out;
+}
+
+/**
+ * Linha (uma escala só). o = { x:[rótulos], series:[{nome, cor, y:[], dash, area, fraca}], banda:{lo:[], hi:[], nome},
+ *   fmtY, fmtX, altura, zero, refY:[{v, rotulo, cor}], tooltipX }
+ */
+function chartLine(el, o) {
+  if (!el) return;
+  el.classList.add('chart', 'anim');
+  setTimeout(() => el.classList.remove('anim'), 1600);
+  el.tabIndex = 0;
+  el.setAttribute('role', 'img');
+  if (o.aria) el.setAttribute('aria-label', o.aria);
+  let idx = null;
+  const draw = () => {
+    const W = Math.max(260, el.clientWidth || 600), H = o.altura || 210;
+    const pl = 4, pr = 8, pt = 10, pb = 22;
+    const n = o.x.length;
+    const vals = [];
+    o.series.forEach(s => s.y.forEach(v => { if (v !== null && v !== undefined && isFinite(v)) vals.push(v); }));
+    if (o.banda) o.banda.lo.concat(o.banda.hi).forEach(v => { if (v !== null && isFinite(v)) vals.push(v); });
+    (o.refY || []).forEach(r => vals.push(r.v));
+    if (o.zero) vals.push(0);
+    if (!vals.length || n < 2) { el.innerHTML = '<div class="empty">Sem dados para o gráfico.</div>'; return; }
+    let mn = Math.min(...vals), mx = Math.max(...vals);
+    const padV = (mx - mn) * 0.06 || Math.abs(mx) * 0.05 || 1;
+    mn -= padV; mx += padV;
+    if (o.zero && mn > 0) mn = 0;
+    const X = i => pl + i / (n - 1) * (W - pl - pr);
+    const Y = v => pt + (mx - v) / (mx - mn) * (H - pt - pb);
+    const fy = o.fmtY || (v => numBr(v, 0));
+    const fx = o.fmtX || (v => v);
+    let g = '';
+    niceTicks(mn, mx, 4).forEach(t => {
+      g += `<line x1="${pl}" x2="${W - pr}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--grid)" stroke-width="1"/>` +
+        `<text x="${pl + 2}" y="${Y(t) - 4}" font-size="11" fill="var(--axis)">${esc(fy(t))}</text>`;
+    });
+    const nt = Math.min(n, W < 420 ? 3 : 5);
+    for (let k = 0; k < nt; k++) {
+      const i = Math.round(k / (nt - 1) * (n - 1));
+      g += `<text x="${X(i)}" y="${H - 6}" font-size="11" fill="var(--axis)" text-anchor="${k === 0 ? 'start' : k === nt - 1 ? 'end' : 'middle'}">${esc(fx(o.x[i]))}</text>`;
+    }
+    (o.refY || []).forEach(r => {
+      g += `<line x1="${pl}" x2="${W - pr}" y1="${Y(r.v)}" y2="${Y(r.v)}" stroke="${r.cor || 'var(--axis)'}" stroke-dasharray="4 4" stroke-width="1"/>` +
+        (r.rotulo ? `<text x="${W - pr - 2}" y="${Y(r.v) - 4}" font-size="11" text-anchor="end" fill="var(--axis)">${esc(r.rotulo)}</text>` : '');
+    });
+    const caminho = arr => {
+      let d = '', pen = false;
+      arr.forEach((v, i) => {
+        if (v === null || v === undefined || !isFinite(v)) { pen = false; return; }
+        d += (pen ? 'L' : 'M') + X(i).toFixed(1) + ',' + Y(v).toFixed(1);
+        pen = true;
+      });
+      return d;
+    };
+    if (o.banda) {
+      const pts = [];
+      o.banda.hi.forEach((v, i) => { if (v !== null && isFinite(v)) pts.push(X(i).toFixed(1) + ',' + Y(v).toFixed(1)); });
+      const lo = [];
+      o.banda.lo.forEach((v, i) => { if (v !== null && isFinite(v)) lo.push(X(i).toFixed(1) + ',' + Y(v).toFixed(1)); });
+      if (pts.length > 1) g += `<path d="M${pts.join('L')}L${lo.reverse().join('L')}Z" fill="${o.banda.cor || 'var(--s1)'}" opacity=".12"/>`;
+    }
+    o.series.forEach(s => {
+      const d = caminho(s.y);
+      if (s.area && d) {
+        const fi = s.y.findIndex(v => v !== null && isFinite(v)), la = s.y.length - 1 - s.y.slice().reverse().findIndex(v => v !== null && isFinite(v));
+        const gid = 'ga' + Math.random().toString(36).slice(2, 8);
+        g += `<defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${s.cor}" stop-opacity=".22"/><stop offset="1" stop-color="${s.cor}" stop-opacity="0"/></linearGradient></defs>` +
+          `<path class="ar" d="${d}L${X(la)},${Y(Math.max(mn, Math.min(0, mx)) )}L${X(fi)},${Y(Math.max(mn, Math.min(0, mx)))}Z" fill="url(#${gid})"/>`;
+      }
+      g += `<path ${s.dash ? '' : 'class="ln" pathLength="1"'} d="${d}" fill="none" stroke="${s.cor}" stroke-width="${s.largura || 2}" ${s.dash ? 'stroke-dasharray="5 4"' : ''} stroke-linejoin="round" stroke-linecap="round" opacity="${s.fraca ? .65 : 1}"/>`;
+    });
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}">${g}<line class="xh" y1="${pt}" y2="${H - pb}" stroke="var(--muted)" stroke-width="1" style="display:none"/><g class="dots"></g><rect x="0" y="0" width="${W}" height="${H}" fill="transparent"/></svg><div class="tt"></div>`;
+    const svg = el.querySelector('svg'), tt = el.querySelector('.tt'), xh = el.querySelector('.xh'), dots = el.querySelector('.dots');
+    const mostra = i => {
+      if (i === null) { xh.style.display = 'none'; tt.style.display = 'none'; dots.innerHTML = ''; return; }
+      i = Math.max(0, Math.min(n - 1, i));
+      idx = i;
+      xh.setAttribute('x1', X(i)); xh.setAttribute('x2', X(i)); xh.style.display = '';
+      let rows = '', dd = '';
+      o.series.forEach(s => {
+        const v = s.y[i];
+        if (v === null || v === undefined || !isFinite(v)) return;
+        dd += `<circle cx="${X(i)}" cy="${Y(v)}" r="4" fill="${s.cor}" stroke="var(--card)" stroke-width="2"/>`;
+        rows += `<div class="r"><span><i style="border-color:${s.cor};${s.dash ? 'border-top-style:dashed' : ''}"></i>${esc(s.nome)}</span><b>${esc(fy(v, true))}</b></div>`;
+      });
+      if (o.banda && o.banda.lo[i] !== null && o.banda.lo[i] !== undefined) rows += `<div class="r"><span>${esc(o.banda.nome || 'faixa')}</span><b>${esc(fy(o.banda.lo[i], true))} – ${esc(fy(o.banda.hi[i], true))}</b></div>`;
+      dots.innerHTML = dd;
+      tt.innerHTML = `<div class="d">${esc(o.tooltipX ? o.tooltipX(o.x[i], i) : fx(o.x[i]))}</div>${rows}`;
+      tt.style.display = 'block';
+      const left = X(i) + 14 + tt.offsetWidth > W ? X(i) - 14 - tt.offsetWidth : X(i) + 14;
+      tt.style.left = Math.max(0, left) + 'px';
+      tt.style.top = '6px';
+    };
+    svg.addEventListener('pointermove', ev => {
+      const r = svg.getBoundingClientRect();
+      const px = (ev.clientX - r.left) / r.width * W;
+      mostra(Math.round((px - pl) / (W - pl - pr) * (n - 1)));
+    });
+    svg.addEventListener('pointerleave', () => mostra(null));
+    el.onkeydown = ev => {
+      if (ev.key === 'ArrowRight') { mostra(idx === null ? n - 1 : idx + 1); ev.preventDefault(); }
+      if (ev.key === 'ArrowLeft') { mostra(idx === null ? n - 1 : idx - 1); ev.preventDefault(); }
+      if (ev.key === 'Escape') mostra(null);
+    };
+    el.onblur = () => mostra(null);
+  };
+  draw();
+  CHARTS.push({ el, draw });
+}
+
+/** Barras (empilhadas ou não). o = { x:[], series:[{nome, cor, y:[]}], fmtY, fmtX, altura, empilhar } */
+function chartBars(el, o) {
+  if (!el) return;
+  el.classList.add('chart', 'anim');
+  setTimeout(() => el.classList.remove('anim'), 1400);
+  const draw = () => {
+    const W = Math.max(260, el.clientWidth || 600), H = o.altura || 200;
+    const pl = 4, pr = 4, pt = 10, pb = 22;
+    const n = o.x.length;
+    const tot = o.x.map((_, i) => o.empilhar ? o.series.reduce((s, se) => s + Math.max(0, se.y[i] || 0), 0) : Math.max(...o.series.map(se => se.y[i] || 0)));
+    const mx = Math.max(...tot, 1) * 1.08;
+    const Y = v => pt + (mx - v) / mx * (H - pt - pb);
+    const bw = (W - pl - pr) / n;
+    const fy = o.fmtY || (v => numBr(v, 0));
+    const fx = o.fmtX || (v => v);
+    let g = '';
+    niceTicks(0, mx, 4).forEach(t => { g += `<line x1="${pl}" x2="${W - pr}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--grid)"/><text x="${pl + 2}" y="${Y(t) - 4}" font-size="11" fill="var(--axis)">${esc(fy(t))}</text>`; });
+    const larg = Math.max(2, Math.min(36, bw - (bw > 8 ? 4 : 1)));
+    const ns = o.empilhar ? 1 : o.series.length;
+    const lb = larg / ns;
+    o.x.forEach((xv, i) => {
+      let base = 0;
+      o.series.forEach((s, k) => {
+        const v = Math.max(0, s.y[i] || 0);
+        if (!v) return;
+        const x0 = pl + i * bw + (bw - larg) / 2 + (o.empilhar ? 0 : k * lb);
+        const y1 = o.empilhar ? Y(base + v) : Y(v), y0 = o.empilhar ? Y(base) : Y(0);
+        const h = Math.max(1, y0 - y1 - (o.empilhar && base ? 2 : 0));
+        const topo = !o.empilhar || k === o.series.length - 1 || o.series.slice(k + 1).every(z => !(z.y[i] > 0));
+        const r = topo ? Math.min(4, (o.empilhar ? larg : lb) / 2, h) : 0;
+        const w = o.empilhar ? larg : Math.max(1, lb - 1);
+        g += `<path class="br" style="animation-delay:${Math.min(i * 18, 400)}ms" d="M${x0},${y1 + h} V${y1 + r} Q${x0},${y1} ${x0 + r},${y1} H${x0 + w - r} Q${x0 + w},${y1} ${x0 + w},${y1 + r} V${y1 + h} Z" fill="${s.cor}"/>`;
+        base += v;
+      });
+    });
+    const nt = Math.min(n, W < 420 ? 4 : 8);
+    for (let k = 0; k < nt; k++) {
+      const i = nt === 1 ? 0 : Math.round(k / (nt - 1) * (n - 1));
+      g += `<text x="${pl + i * bw + bw / 2}" y="${H - 6}" font-size="11" fill="var(--axis)" text-anchor="middle">${esc(fx(o.x[i]))}</text>`;
+    }
+    o.x.forEach((_, i) => { g += `<rect class="hit" data-i="${i}" x="${pl + i * bw}" y="0" width="${bw}" height="${H - pb}" fill="transparent"/>`; });
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}">${g}</svg><div class="tt"></div>`;
+    const tt = el.querySelector('.tt');
+    el.querySelectorAll('.hit').forEach(r => {
+      const show = () => {
+        const i = Number(r.dataset.i);
+        tt.innerHTML = `<div class="d">${esc(o.tooltipX ? o.tooltipX(o.x[i], i) : fx(o.x[i]))}</div>` + o.series.map(s => `<div class="r"><span><i style="border-color:${s.cor}"></i>${esc(s.nome)}</span><b>${esc(fy(s.y[i] || 0, true))}</b></div>`).join('');
+        tt.style.display = 'block';
+        const x = pl + i * bw + bw / 2;
+        tt.style.left = Math.max(0, x + 12 + tt.offsetWidth > W ? x - 12 - tt.offsetWidth : x + 12) + 'px';
+        tt.style.top = '6px';
+        r.setAttribute('fill', 'rgba(127,127,127,.08)');
+      };
+      r.addEventListener('pointerenter', show);
+      r.addEventListener('pointerleave', () => { tt.style.display = 'none'; r.setAttribute('fill', 'transparent'); });
+    });
+  };
+  draw();
+  CHARTS.push({ el, draw });
+}
+
+function legenda(itens) {
+  return `<div class="legend">${itens.map(it => `<span><i class="${it.box ? 'box' : ''} ${it.dash ? 'dash' : ''}" style="${it.box ? 'background' : 'border-color'}:${it.cor}"></i>${esc(it.nome)}</span>`).join('')}</div>`;
+}
+
+/** Mini linha sem interação (para listas). */
+function spark(vals, w, h, cor) {
+  const v = (vals || []).filter(x => x !== null && isFinite(x));
+  if (v.length < 2) return '';
+  w = w || 90; h = h || 26;
+  const mn = Math.min(...v), mx = Math.max(...v);
+  const c = cor || (v[v.length - 1] >= v[0] ? 'var(--green)' : 'var(--red)');
+  const pts = v.map((x, i) => (i / (v.length - 1) * w).toFixed(1) + ',' + (h - 2 - (x - mn) / ((mx - mn) || 1) * (h - 4)).toFixed(1)).join(' ');
+  return `<svg class="spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${c}" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
+}
+
+/** Medidor do score de −100 a +100. */
+function gauge(score) {
+  const p = (Math.max(-100, Math.min(100, score)) + 100) / 2;
+  return `<div class="gauge" role="meter" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="${score}"><b style="left:${p}%"></b></div><div class="gauge-lbl"><span>−100 crítico</span><span>neutro</span><span>boa hora +100</span></div>`;
+}
+
+/** Tabela "ver dados" para gráficos (acessibilidade). */
+function tabelaDados(cab, linhas) {
+  return `<details style="margin-top:8px"><summary class="small muted">Ver tabela</summary><div class="scroll scroll-y"><table class="small"><thead><tr>${cab.map((c, i) => `<th class="${i ? 'r' : ''}">${esc(c)}</th>`).join('')}</tr></thead><tbody>${linhas.map(l => `<tr>${l.map((c, i) => `<td class="${i ? 'r num' : ''}">${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`;
+}
+</script>

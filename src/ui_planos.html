@@ -1,0 +1,286 @@
+<script>
+/* ═══════════════ PLANOS & SIMULADORES ═══════════════ */
+S.finP = null;          // parâmetros do financiamento em edição
+S.metaP = { valorAlvo: 60000, prazoMeses: 36, inicial: 0 };
+S.avP = { preco: 3000, descontoPct: 8, parcelas: 10, jurosMensalPct: 0 };
+let SIM = null;
+
+VIEWS.planos = async function () {
+  const tab = S.planTab;
+  $('#main').innerHTML = `${demoBanner()}<div class="row between wrap" style="margin-bottom:10px"><div><h1>Planos & simuladores</h1><div class="muted small">As contas usam a sua renda real (do ponto) e as suas despesas do Financeiro.</div></div></div>
+    ${tabs([['financiamento', 'Comprar imóvel', 'building'], ['meta', 'Juntar dinheiro', 'piggy'], ['avista', 'À vista × parcelado', 'card'], ['consorcio', 'Consórcio × financiar × juntar', 'car'], ['salvos', 'Planos salvos', 'folder']], tab, 'planTab')}
+    <div id="pl"><div class="loading">Calculando…</div></div>`;
+  if (tab === 'meta') return vMetaSim();
+  if (tab === 'avista') return vAvista();
+  if (tab === 'consorcio') return vConsorcio();
+  if (tab === 'salvos') return vPlanosSalvos();
+  return vFinanciamento();
+};
+
+const CAMPOS_FIN = [
+  ['valorImovel', 'Valor do imóvel', 'money'], ['entrada', 'Entrada (dinheiro)', 'money'], ['fgts', 'FGTS na entrada', 'money'],
+  ['prazoMeses', 'Prazo (meses)', 'int'], ['taxaAnual', 'Juros ao ano (%)', 'dec'], ['sistema', 'Sistema', 'sel'],
+  ['trMensal', 'TR ao mês (%)', 'dec'], ['idade', 'Sua idade', 'int'], ['aluguel', 'Aluguel de um imóvel igual', 'money'],
+  ['rendaBruta', 'Renda bruta mensal', 'money'], ['rendaLiquida', 'Renda líquida mensal', 'money'], ['despesasFixas', 'Despesas fixas mensais', 'money'],
+  ['amortExtra', 'Amortização extra (R$)', 'money'], ['amortCadaMeses', '… a cada (meses)', 'int'], ['amortModo', 'Amortizar reduzindo', 'selModo']
+];
+
+async function vFinanciamento() {
+  if (!S.finP) {
+    const cap = await call('planos.capacidade');
+    S.finP = { valorImovel: 300000, entrada: 60000, fgts: Math.round(cap.fgts), prazoMeses: 360, taxaAnual: 11.19, sistema: 'SAC', trMensal: 0.15, idade: 30, aluguel: 1500,
+      rendaBruta: cap.rendaBruta, rendaLiquida: cap.rendaLiquida, despesasFixas: cap.despesasFixas, amortExtra: 0, amortCadaMeses: 0, amortModo: 'prazo' };
+  }
+  const p = S.finP;
+  SIM = await call('planos.simular', { tipo: 'financiamento', params: p });
+  const r = SIM.resultado, cap = SIM.capacidade, cmp = SIM.comparacao, al = SIM.alugar;
+  const v = r.veredito;
+  const inp = ([k, label, t]) => {
+    if (t === 'sel') return `<label class="f"><span>${label}</span><select name="${k}"><option value="SAC" ${p[k] === 'SAC' ? 'selected' : ''}>SAC (parcela cai)</option><option value="PRICE" ${p[k] === 'PRICE' ? 'selected' : ''}>Price (parcela fixa)</option></select></label>`;
+    if (t === 'selModo') return `<label class="f"><span>${label}</span><select name="${k}"><option value="prazo" ${p[k] === 'prazo' ? 'selected' : ''}>o prazo</option><option value="parcela" ${p[k] === 'parcela' ? 'selected' : ''}>a parcela</option></select></label>`;
+    return `<label class="f"><span>${label}</span><input name="${k}" inputmode="decimal" value="${t === 'money' ? brlInput(p[k]) : String(p[k] === undefined ? '' : p[k]).replace('.', ',')}"></label>`;
+  };
+  const pctBar = Math.min(100, r.comprometimentoBrutaPct);
+  $('#pl').innerHTML = `
+    <div class="grid g2" style="grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)">
+      <form class="card" id="f-fin"><h2>Os números</h2>
+        <div class="grid g2" style="gap:0 12px">${CAMPOS_FIN.slice(0, 9).map(inp).join('')}</div>
+        <details><summary class="small">Renda e amortizações extras</summary><div class="grid g2" style="gap:0 12px;margin-top:10px">${CAMPOS_FIN.slice(9).map(inp).join('')}</div>
+          <p class="muted tiny" style="margin:0">Renda vem da média dos últimos ${cap.mesesBase} meses do seu ponto; despesas das contas fixas, parcelas e gastos médios. FGTS disponível hoje: ${brl(cap.fgts)} (dá para usar na entrada e a cada 2 anos para amortizar).</p></details>
+        <div class="row" style="justify-content:flex-end;margin-top:12px"><button type="button" class="btn" onclick="salvarPlanoFin()">Salvar plano</button><button class="btn pri">Simular</button></div>
+        <p class="muted tiny">Referência dez/2026: Caixa SBPE ~11,19% a 11,49% a.a. + TR; seguro MIP pela idade, DFI ~0,006% do imóvel/mês, tarifa ~R$ 25. Confirme no banco.</p></form>
+      <div>
+        <div class="card" style="border-color:${v.nivel === 'ok' ? 'var(--green)' : v.nivel === 'aviso' ? 'var(--amber)' : 'var(--red)'}">
+          <div class="row between wrap"><h2 style="margin:0">${nivelIc(v.nivel === 'ok' ? 'ok' : v.nivel === 'aviso' ? 'aviso' : 'alerta')} ${esc(v.titulo)}</h2><span class="chip ${v.nivel === 'ok' ? 'ok' : v.nivel === 'aviso' ? 'aviso' : 'alerta'}">${v.nivel === 'ok' ? 'cabe no bolso' : v.nivel === 'aviso' ? 'apertado' : 'não cabe'}</span></div>
+          <p class="small">${esc(v.texto)}</p>
+          <div class="small row between"><span>1ª parcela sobre a renda bruta</span><b class="num">${numBr(r.comprometimentoBrutaPct, 0)}%</b></div>
+          <div class="bar lg" style="position:relative"><i style="width:${pctBar}%;background:${r.comprometimentoBrutaPct <= 30 ? 'var(--green)' : r.comprometimentoBrutaPct <= 35 ? 'var(--amber)' : 'var(--red)'}"></i><span style="position:absolute;left:30%;top:-3px;bottom:-3px;width:2px;background:var(--ink)" title="limite dos bancos: 30%"></span></div>
+          <div class="tiny muted">a marca é o limite de ~30% que os bancos aceitam · renda mínima para esta parcela: ${brl(r.rendaMinima)}</div>
+        </div>
+        <div class="grid g3" style="margin-top:14px">
+          <div class="card kpi"><span class="lbl">1ª parcela</span><div class="val sm">${brl(r.primeira)}</div><div class="note">última ${brl(r.ultima)}</div></div>
+          <div class="card kpi"><span class="lbl">Precisa ter na mão</span><div class="val sm">${brl(r.precisaNaMao)}</div><div class="note">entrada + ITBI, cartório e avaliação (${brl(r.custosCompra)})</div></div>
+          <div class="card kpi"><span class="lbl">Sobra no mês</span><div class="val sm ${cls(r.sobraMensal)}">${brl(r.sobraMensal)}</div><div class="note">depois da parcela e das despesas</div></div>
+          <div class="card kpi"><span class="lbl">Total pago</span><div class="val sm">${brlCurto(r.totalPago)}</div><div class="note">${numBr(r.totalPago / (r.financiado || 1), 1)}× o valor financiado (${brlCurto(r.financiado)})</div></div>
+          <div class="card kpi"><span class="lbl">Juros + seguros + tarifas</span><div class="val sm">${brlCurto(r.totalJuros + r.totalSeguros + r.totalTarifas)}</div><div class="note">juros ${brlCurto(r.totalJuros)}</div></div>
+          <div class="card kpi"><span class="lbl">CET (custo efetivo)</span><div class="val sm">${numBr(r.cetAnualPct, 2)}% a.a.</div><div class="note">${r.meses} meses · ${numBr(r.taxaMensalPct, 2)}% a.m. + TR</div></div>
+        </div>
+      </div>
+    </div>
+    <div class="grid g2">
+      <div class="card"><h2>Ano a ano: o que vai para juros e o que abate a dívida</h2><div id="leg-anual"></div><div id="g-anual"></div>
+        ${tabelaDados(['Ano', 'Pago', 'Juros', 'Amortização', 'Saldo devedor'], r.anual.map(a => [String(a.ano), brl(a.pago), brl(a.juros), brl(a.amortizacao), brl(a.saldo)]))}</div>
+      <div class="card"><h2>Saldo devedor</h2><div id="g-saldo"></div>
+        <h3>SAC × Price</h3><table class="small"><thead><tr><th></th><th class="r">1ª parcela</th><th class="r">Última</th><th class="r">Total pago</th><th class="r">Juros</th></tr></thead><tbody>
+          <tr><td>SAC</td><td class="r num">${brl(cmp.sac.primeira)}</td><td class="r num">${brl(cmp.sac.ultima)}</td><td class="r num">${brlCurto(cmp.sac.totalPago)}</td><td class="r num">${brlCurto(cmp.sac.totalJuros)}</td></tr>
+          <tr><td>Price</td><td class="r num">${brl(cmp.price.primeira)}</td><td class="r num">${brl(cmp.price.ultima)}</td><td class="r num">${brlCurto(cmp.price.totalPago)}</td><td class="r num">${brlCurto(cmp.price.totalJuros)}</td></tr></tbody></table>
+        <p class="small">${cmp.economiaSac > 0 ? `No SAC você paga <b>${brlCurto(cmp.economiaSac)}</b> a menos no total; a Price começa com parcela menor (com TR, ela sobe ao longo do tempo).` : 'Price sai mais barata neste cenário.'}</p></div>
+    </div>
+    ${al ? `<div class="card"><div class="row between wrap"><h2>Alugar e investir × comprar</h2><span class="chip ${al.melhor === 'comprar' ? 'ok' : 'dica'}">em ${al.anos} anos: ${al.melhor === 'comprar' ? 'comprar' : 'alugar e investir'} rende ${brlCurto(al.diferenca)} a mais</span></div>
+      <p class="muted small" style="margin-top:0">Quem aluga investe o que gastaria na entrada e a diferença entre a parcela e o aluguel (rendendo ~85% do CDI, já sem IR); quem compra fica com o imóvel valorizando ~5% a.a. menos o saldo devedor.</p>
+      <div id="leg-alug"></div><div id="g-alug"></div></div>` : ''}
+    <div class="card"><details><summary>Tabela mês a mês (primeiros 24 meses e depois um por ano)</summary><div class="scroll scroll-y" style="margin-top:10px"><table class="small"><thead><tr><th>Mês</th><th class="r">Parcela</th><th class="r">Juros</th><th class="r">Amortização</th><th class="r">Seguros+tarifa</th><th class="r">Extra</th><th class="r">Saldo</th></tr></thead><tbody>
+      ${SIM.tabela.map(l => `<tr><td>${l.k}</td><td class="r num">${brl(l.parcela)}</td><td class="r num">${brl(l.juros)}</td><td class="r num">${brl(l.amortizacao)}</td><td class="r num">${brl(l.seguros)}</td><td class="r num">${l.extra ? brl(l.extra) : ''}</td><td class="r num">${brl(l.saldo)}</td></tr>`).join('')}</tbody></table></div></details></div>`;
+  const ser = [{ nome: 'Juros', cor: 'var(--s2)', y: r.anual.map(a => a.juros) }, { nome: 'Amortização', cor: 'var(--s1)', y: r.anual.map(a => a.amortizacao) }];
+  $('#leg-anual').innerHTML = legenda(ser.map(s => ({ nome: s.nome, cor: s.cor, box: true })));
+  chartBars($('#g-anual'), { x: r.anual.map(a => a.ano), series: ser, empilhar: true, fmtY: brlCurto, fmtX: a => 'ano ' + a, tooltipX: a => 'Ano ' + a, altura: 220 });
+  chartLine($('#g-saldo'), { x: [0].concat(r.anual.map(a => a.ano)), series: [{ nome: 'Saldo devedor', cor: 'var(--s1)', y: [r.financiado].concat(r.anual.map(a => a.saldo)), area: true }], fmtY: brlCurto, fmtX: a => 'ano ' + a, tooltipX: a => 'Fim do ano ' + a, altura: 170, zero: true });
+  if (al) {
+    const s2 = [{ nome: 'Comprar (imóvel − dívida)', cor: 'var(--s1)', y: al.pontos.map(x => x.comprar) }, { nome: 'Alugar e investir', cor: 'var(--s2)', y: al.pontos.map(x => x.alugar) }];
+    $('#leg-alug').innerHTML = legenda(s2);
+    chartLine($('#g-alug'), { x: al.pontos.map(x => x.ano), series: s2, fmtY: brlCurto, fmtX: a => 'ano ' + a, tooltipX: a => 'Ano ' + a, altura: 200 });
+  }
+  $('#f-fin').addEventListener('submit', e => { e.preventDefault(); lerFin(); render(); });
+}
+
+function lerFin() {
+  const fm = $('#f-fin');
+  CAMPOS_FIN.forEach(([k, , t]) => {
+    const el = fm.elements[k];
+    if (!el) return;
+    S.finP[k] = t === 'sel' || t === 'selModo' ? el.value : parseNum(el.value);
+  });
+}
+
+function salvarPlanoFin() {
+  lerFin();
+  const r = SIM.resultado;
+  form('Salvar plano', [{ name: 'Nome', label: 'Nome do plano', value: 'Apê ' + brlCurto(S.finP.valorImovel) + ' em ' + Math.round(S.finP.prazoMeses / 12) + ' anos' }],
+    async fd => {
+      await run('planos.salvar', { Tipo: 'financiamento', Nome: fd.Nome, Params: S.finP, Resumo: { primeira: r.primeira, totalPago: r.totalPago, veredito: r.veredito.titulo, precisaNaMao: r.precisaNaMao } }, 'Plano salvo');
+    });
+}
+
+async function vMetaSim() {
+  const p = S.metaP;
+  const res = await call('planos.simular', { tipo: 'meta', params: p });
+  const r = res.resultado, cap = res.capacidade;
+  const cabe = cap.sobraMensal > 0 ? r.aporteMensal / cap.sobraMensal * 100 : null;
+  $('#pl').innerHTML = `<div class="grid g2" style="grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)">
+    <form class="card" id="f-meta"><h2>Quanto guardar por mês?</h2>
+      <label class="f"><span>Quero juntar</span><input name="valorAlvo" inputmode="decimal" value="${brlInput(p.valorAlvo)}"></label>
+      <label class="f"><span>Em quantos meses</span><input name="prazoMeses" inputmode="numeric" value="${p.prazoMeses}"></label>
+      <label class="f"><span>Já tenho</span><input name="inicial" inputmode="decimal" value="${brlInput(p.inicial)}"></label>
+      <p class="muted tiny">Rendendo ~85% do CDI (${numBr(cap.cdiAnual * 0.85, 1)}% a.a. líquido aproximado).</p>
+      <div class="row" style="justify-content:flex-end"><button class="btn pri">Calcular</button></div></form>
+    <div class="card"><div class="grid g3">
+      <div class="kpi"><span class="lbl">Guardar por mês</span><div class="val">${brl(r.aporteMensal)}</div><div class="note">${cabe === null ? 'hoje não sobra dinheiro no mês' : numBr(cabe, 0) + '% da sua sobra mensal (' + brl(cap.sobraMensal) + ')'}</div></div>
+      <div class="kpi"><span class="lbl">Você coloca</span><div class="val sm">${brl(r.totalAportado)}</div></div>
+      <div class="kpi"><span class="lbl">Os juros colocam</span><div class="val sm pos">${brl(r.rendimentos)}</div></div></div>
+      <div id="g-meta" style="margin-top:10px"></div>
+      ${cabe !== null && cabe > 100 ? '<p class="small neg">Não cabe na sobra atual: aumente o prazo, reduza o valor ou corte despesas.</p>' : ''}
+      <div class="row" style="justify-content:flex-end"><button class="btn sm" onclick="metaDoPlano()">Criar meta com isso</button></div></div></div>`;
+  chartLine($('#g-meta'), { x: r.pontos.map(x => x.k), series: [{ nome: 'Saldo acumulado', cor: 'var(--s1)', y: r.pontos.map(x => x.saldo), area: true }], refY: [{ v: p.valorAlvo, rotulo: 'meta' }], fmtY: brlCurto, fmtX: k => 'mês ' + k, tooltipX: k => 'Mês ' + k, altura: 200, zero: true });
+  $('#f-meta').addEventListener('submit', e => { e.preventDefault(); const f = e.target.elements; S.metaP = { valorAlvo: parseNum(f.valorAlvo.value), prazoMeses: parseNum(f.prazoMeses.value), inicial: parseNum(f.inicial.value) }; render(); });
+}
+async function metaDoPlano() {
+  const p = S.metaP;
+  await run('metas.salvar', { Titulo: 'Juntar ' + brlCurto(p.valorAlvo), Tipo: 'financeira', Alvo: p.valorAlvo, Inicial: 0, Atual: p.inicial, Prazo: addDiaIso(hojeIso(), Math.round(p.prazoMeses * 30.44)), Vinculo: 'manual' }, 'Meta criada em Metas');
+}
+
+async function vAvista() {
+  const p = S.avP;
+  const res = await call('planos.simular', { tipo: 'avista', params: p });
+  const r = res.resultado;
+  $('#pl').innerHTML = `<div class="grid g2">
+    <form class="card" id="f-av"><h2>À vista com desconto ou parcelado?</h2>
+      <label class="f"><span>Preço cheio</span><input name="preco" inputmode="decimal" value="${brlInput(p.preco)}"></label>
+      <label class="f"><span>Desconto à vista (%)</span><input name="descontoPct" inputmode="decimal" value="${String(p.descontoPct).replace('.', ',')}"></label>
+      <label class="f"><span>Parcelas</span><input name="parcelas" inputmode="numeric" value="${p.parcelas}"></label>
+      <label class="f"><span>Juros do parcelamento ao mês (%) — 0 se “sem juros”</span><input name="jurosMensalPct" inputmode="decimal" value="${String(p.jurosMensalPct).replace('.', ',')}"></label>
+      <div class="row" style="justify-content:flex-end"><button class="btn pri">Comparar</button></div></form>
+    <div class="card"><div class="row between"><h2>${r.melhor === 'avista' ? ic('cash') + ' Pague à vista' : ic('card') + ' Parcele'}</h2><span class="chip ok">economia de ${brl(r.economia)}</span></div>
+      <table class="small"><tbody>
+        <tr><td>À vista</td><td class="r num"><b>${brl(r.aVista)}</b></td></tr>
+        <tr><td>Parcelado</td><td class="r num">${p.parcelas}× ${brl(r.parcela)} = ${brl(r.totalParcelado)}</td></tr>
+        <tr><td>Parcelado em dinheiro de hoje <span class="muted">(o que você deixa rendendo enquanto paga)</span></td><td class="r num">${brl(r.vpParcelado)}</td></tr>
+        <tr><td>Desconto mínimo que vale a pena</td><td class="r num">${numBr(r.descontoEmpatePct, 1)}%</td></tr>
+      </tbody></table>
+      <p class="muted small">Se o desconto à vista for maior que ${numBr(r.descontoEmpatePct, 1)}%, pagar à vista ganha de deixar o dinheiro rendendo e parcelar. Só vale parcelar se o dinheiro ficar mesmo aplicado.</p></div></div>`;
+  $('#f-av').addEventListener('submit', e => { e.preventDefault(); const f = e.target.elements; S.avP = { preco: parseNum(f.preco.value), descontoPct: parseNum(f.descontoPct.value), parcelas: parseNum(f.parcelas.value), jurosMensalPct: parseNum(f.jurosMensalPct.value) }; render(); });
+}
+
+async function vPlanosSalvos() {
+  const ps = await call('planos.listar');
+  $('#pl').innerHTML = `<div class="card"><h2>Planos salvos</h2>${ps.length ? `<div class="list">${ps.map(p => `<div class="item"><div class="grow"><span class="t">${esc(p.Nome)}</span><div class="muted small">${p.Resumo && p.Resumo.primeira ? '1ª parcela ' + brl(p.Resumo.primeira) + ' · precisa na mão ' + brl(p.Resumo.precisaNaMao) + ' · ' + esc(p.Resumo.veredito) : ''} · ${esc(String(p.AtualizadoEm).slice(0, 10).split('-').reverse().join('/'))}</div></div><button class="btn sm" onclick="abrirPlano('${p.ID}')">Abrir</button><button class="btn sm ghost danger" onclick="excluir('planos.excluir','${p.ID}')" aria-label="excluir">${ic('trash')}</button></div>`).join('')}</div>` : '<div class="empty">Nenhum plano salvo. Simule um financiamento e toque em “Salvar plano”.</div>'}</div>`;
+  window._planos = ps;
+}
+function abrirPlano(id) {
+  const p = (window._planos || []).find(x => x.ID === id);
+  if (!p) return;
+  S.finP = Object.assign({}, p.Params);
+  S.planTab = 'financiamento';
+  render();
+}
+
+/* ═══════════════ IDEIAS ═══════════════ */
+const CAT_IDEIA = [['negocio', 'Negócio / renda extra'], ['compra', 'Compra'], ['carreira', 'Carreira / estudo'], ['investimento', 'Investimento'], ['pessoal', 'Pessoal']];
+const ST_IDEIA = [['nova', 'Nova'], ['avaliando', 'Avaliando'], ['fazendo', 'Fazendo'], ['feita', 'Feita'], ['descartada', 'Descartada']];
+
+VIEWS.ideias = async function () {
+  const d = await call('ideias.listar');
+  const cap = d.capacidade;
+  $('#main').innerHTML = `${demoBanner()}<div class="row between wrap"><div><h1>Ideias</h1><p class="sub">Escreva a ideia e receba uma avaliação franca com os seus números: cabe no bolso? rende mais que o CDI? cabe na sua rotina? Com a IA ligada, ainda vem um feedback escrito.</p></div><button class="btn pri" onclick="novaIdeia()">+ Nova ideia</button></div>
+    <div class="grid g4" style="margin-bottom:14px">
+      <div class="card kpi"><span class="lbl">Renda líquida média</span><div class="val sm">${brl(cap.rendaLiquida)}</div></div>
+      <div class="card kpi"><span class="lbl">Sobra mensal</span><div class="val sm ${cls(cap.sobraMensal)}">${brl(cap.sobraMensal)}</div></div>
+      <div class="card kpi"><span class="lbl">Saldo + carteira</span><div class="val sm">${brl(cap.saldo + cap.carteira)}</div></div>
+      <div class="card kpi"><span class="lbl">CDI (custo de oportunidade)</span><div class="val sm">${numBr(cap.cdiAnual, 1)}% a.a.</div></div>
+    </div>
+    ${d.ideias.length ? d.ideias.map(cardIdeia).join('') : '<div class="card"><div class="empty">Nenhuma ideia ainda. Dica: no Início, escreva “ideia: vender marmita no trabalho”.</div></div>'}`;
+  window._ideias = d.ideias;
+};
+
+function cardIdeia(i) {
+  const a = i.avaliacao;
+  const cor = a.nivel === 'ok' ? 'var(--green)' : a.nivel === 'dica' ? 'var(--blue)' : a.nivel === 'aviso' ? 'var(--amber)' : 'var(--red)';
+  const n = a.numeros;
+  return `<div class="card">
+    <div class="row between wrap" style="align-items:flex-start">
+      <div class="row" style="align-items:flex-start;gap:14px">
+        <div style="flex:none;width:58px;height:58px;border-radius:50%;background:conic-gradient(${cor} ${a.score * 3.6}deg, var(--bg) 0);display:flex;align-items:center;justify-content:center"><div style="width:44px;height:44px;border-radius:50%;background:var(--card);display:flex;align-items:center;justify-content:center;font-weight:800">${a.score}</div></div>
+        <div><div class="row wrap"><h2 style="margin:0">${esc(i.Titulo)}</h2><span class="chip">${esc((CAT_IDEIA.find(c => c[0] === i.Categoria) || [0, i.Categoria])[1])}</span><span class="chip">${esc((ST_IDEIA.find(c => c[0] === i.Status) || [0, i.Status])[1])}</span></div>
+          <div style="color:${cor};font-weight:700;margin-top:2px">${esc(a.veredito)}</div>
+          ${i.Descricao ? `<p class="small muted" style="margin:4px 0 0;white-space:pre-wrap">${esc(i.Descricao)}</p>` : ''}</div>
+      </div>
+      <div class="row">${i.PlanoID ? `<button class="btn sm ghost" onclick="go('tarefas')">${ic('check-square', 'sm')} Virou plano</button>` : `<button class="btn sm pri" onclick="ideiaPlano('${i.ID}', this)" title="Cria a meta, a tarefa e os passos">${ic('layers', 'sm')} Virar plano</button>`}<button class="btn sm" onclick="feedbackIa('${i.ID}', this)">${ic('sparkles', 'sm')} Feedback da IA</button><button class="btn sm ghost" onclick="novaIdeia('${i.ID}')" aria-label="editar">${ic('edit')}</button><button class="btn sm ghost danger" onclick="excluir('ideias.excluir','${i.ID}')" aria-label="excluir">${ic('trash')}</button></div>
+    </div>
+    <div class="grid g2" style="margin-top:12px">
+      <div>${a.criterios.map(c => `<div class="fator" style="grid-template-columns:110px 1fr 36px"><span class="small"><b>${esc(c.nome)}</b></span><div class="trk nomid"><i style="left:0;width:${c.nota * 10}%;background:${c.nota >= 7 ? 'var(--s1)' : c.nota >= 5 ? 'var(--s4)' : 'var(--s2)'}"></i></div><b class="num small" style="text-align:right">${numBr(c.nota, 0)}</b></div><div class="tiny muted" style="margin:-2px 0 6px">${esc(c.comentario)}</div>`).join('')}
+        ${[n.paybackMeses !== null ? 'volta em ' + numBr(n.paybackMeses, 1) + ' meses' : '', n.roiAnualPct !== null ? n.roiAnualPct + '% a.a. × CDI ' + numBr(n.cdiAnual, 1) + '%' : '', n.mesesParaJuntar !== null ? 'juntar leva ~' + n.mesesParaJuntar + ' mês(es)' : ''].filter(Boolean).map(x => `<span class="chip" style="margin:2px 4px 0 0">${esc(x)}</span>`).join('')}</div>
+      <div>${a.alertas.length ? a.alertas.map(x => `<div class="small" style="color:var(--red)">${ic('alert', 'sm')} ${esc(x)}</div>`).join('') : ''}
+        <h3 style="margin-top:${a.alertas.length ? 10 : 0}px">Próximos passos</h3><ol class="small" style="margin:0;padding-left:18px">${a.proximosPassos.map(x => `<li>${esc(x)}</li>`).join('')}</ol>
+        <details style="margin-top:8px"><summary class="small">Perguntas para pensar</summary><ul class="small muted" style="margin:6px 0 0;padding-left:18px">${a.perguntas.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details></div>
+    </div>
+    ${i.FeedbackIA ? `<details style="margin-top:12px" open><summary>${ic('sparkles', 'sm')} Feedback da IA</summary><div class="bubble ai" style="max-width:none;margin-top:8px">${esc(i.FeedbackIA)}</div></details>` : ''}
+  </div>`;
+}
+
+function novaIdeia(id) {
+  const i = id ? (window._ideias || []).find(x => x.ID === id) || {} : {};
+  form(i.ID ? 'Editar ideia' : 'Nova ideia', [
+    { name: 'Titulo', label: 'A ideia em uma linha', value: i.Titulo, ph: 'Ex.: Vender bolo de pote no trabalho' },
+    { name: 'Descricao', label: 'Explique: o que é, para quem, como funciona, quanto custa', type: 'textarea', rows: 5, value: i.Descricao },
+    { name: 'Categoria', label: 'Tipo', type: 'select', value: i.Categoria || 'negocio', options: CAT_IDEIA },
+    { name: 'Custo', label: 'Quanto custa para começar (R$)', type: 'money', value: i.Custo ? brlInput(i.Custo) : '' },
+    { name: 'RetornoMensal', label: 'Quanto pode render por mês (R$, lucro)', type: 'money', value: i.RetornoMensal ? brlInput(i.RetornoMensal) : '' },
+    { name: 'HorasSemana', label: 'Horas por semana que pede', type: 'dec', value: i.HorasSemana || '' },
+    { name: 'Status', label: 'Situação', type: 'select', value: i.Status || 'nova', options: ST_IDEIA }
+  ], async fd => { await run('ideias.salvar', Object.assign({ ID: i.ID }, fd), 'Ideia avaliada'); render(); }, '', { wide: true });
+}
+
+async function feedbackIa(id, btn) {
+  btn.disabled = true; btn.textContent = 'Pensando…';
+  try { await run('ideias.ia', { ID: id }); render(); }
+  catch (e) { btn.disabled = false; btn.innerHTML = ic('sparkles', 'sm') + ' Feedback da IA'; }
+}
+/* ── Consórcio × financiamento × juntar (carro ou imóvel) ── */
+const PRESET_BEM = {
+  carro: { bem: 'carro', valor: 80000, entrada: 16000, prazo: 60, taxaFinAnual: 24, taxaAdm: 16, fundo: 2, reajuste: 4, contemplacaoMes: 30 },
+  imovel: { bem: 'imovel', valor: 300000, entrada: 60000, prazo: 200, taxaFinAnual: 11.5, taxaAdm: 18, fundo: 2, reajuste: 5, contemplacaoMes: 100 }
+};
+S.consP = Object.assign({}, PRESET_BEM.carro);
+
+async function vConsorcio() {
+  const p = S.consP;
+  const r = await call('credito.comparar', p);
+  const campo = (k, lbl, t) => `<label class="f"><span>${lbl}</span><input name="${k}" inputmode="decimal" value="${t === 'money' ? brlInput(p[k]) : String(p[k]).replace('.', ',')}"></label>`;
+  const f = r.financiamento, c = r.consorcio, j = r.juntar;
+  const cabe = r.cabe;
+  const card = (titulo, ic, linhas, destaque) => `<div class="card cmp-card ${destaque ? 'destaque' : ''}"><div class="row between"><h3 style="margin:0">${ic} ${titulo}</h3>${destaque ? '<span class="chip ok">menor custo</span>' : ''}</div>${linhas.map(([l, v]) => `<div class="row between small" style="padding:5px 0;border-bottom:1px dashed var(--line)"><span class="muted">${l}</span><b class="num">${v}</b></div>`).join('')}</div>`;
+  const menor = Math.min(f.total, c.total, j.total);
+  $('#pl').innerHTML = `
+    <div class="grid g2" style="grid-template-columns:minmax(0,1fr) minmax(0,1.6fr)">
+      <form class="card" id="f-cons"><div class="row between"><h2 style="margin:0">O bem</h2>
+        <div class="seg-btn"><button type="button" class="${p.bem === 'carro' ? 'on' : ''}" data-bem="carro">${ic('car', 'sm')} Carro</button><button type="button" class="${p.bem === 'imovel' ? 'on' : ''}" data-bem="imovel">${ic('building', 'sm')} Imóvel</button></div></div>
+        <div class="grid g2" style="gap:0 12px;margin-top:10px">
+          ${campo('valor', 'Valor do bem', 'money')}${campo('entrada', 'Entrada (no financiamento)', 'money')}
+          ${campo('prazo', 'Prazo (meses)')}${campo('taxaFinAnual', 'Juros do financiamento (% a.a.)')}
+          ${campo('taxaAdm', 'Consórcio: taxa de adm. (%)')}${campo('fundo', 'Fundo de reserva (%)')}
+          ${campo('reajuste', 'Reajuste anual do bem (%)')}${campo('contemplacaoMes', 'Mês esperado da carta')}
+        </div>
+        <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn pri">Comparar</button></div>
+        <p class="muted tiny">Referência dez/2026: CDC veículo ~1,5–2,2% a.m.; imóvel SBPE ~11,2–11,5% a.a. + TR; consórcio: adm. 12–20%, fundo 1–3%, reajuste por IPCA (carro) ou INCC (imóvel). Em média só ~1 em cada ${p.bem === 'imovel' ? '150' : '60'} cotas é sorteada por mês: sem lance, conte com a carta lá pela metade do prazo.</p>
+      </form>
+      <div>
+        <div class="card"><p style="margin:0">${esc(r.resumo)}</p>
+          ${cabe ? `<div class="small muted" style="margin-top:8px">Na sua renda líquida (${brl(cabe.rendaLiquida)}): parcela do financiamento = ${cabe.financiamentoPct}% ${cabe.financiamentoCabe ? '(cabe na sobra)' : '<span class="neg">(passa da sobra de ' + brl(cabe.sobra) + ')</span>'}; consórcio = ${cabe.consorcioPct}% ${cabe.consorcioCabe ? '(cabe)' : '<span class="neg">(passa da sobra)</span>'}.</div>` : ''}</div>
+        <div class="grid g3" style="margin-top:14px">
+          ${card('Financiar', ic('bank'), [['Parcela', brl(f.parcela)], ['Total pago', brl(f.total)], ['Juros', brl(f.juros)], ['Bem em mãos', 'mês 1']], f.total === menor)}
+          ${card('Consórcio', ic('ticket'), [['Parcela', brl(c.parcela)], ['Total pago', brl(c.total)], ['Carta no mês ' + c.temBemNoMes, brl(c.cartaNoMes)], ['Bem em mãos', 'mês ' + c.temBemNoMes]], c.total === menor)}
+          ${card('Juntar e comprar à vista', ic('piggy'), [['Guardar por mês', brl(j.guardaPorMes)], ['Total guardado', brl(j.total)], ['Preço no dia', brl(j.precoNoFim)], ['Bem em mãos', j.meses < 600 ? 'mês ' + j.meses : 'não chega']], j.total === menor)}
+        </div>
+        <div class="card" style="margin-top:14px"><h3 style="margin-top:0">Consórcio: o custo depende de quando a carta sai</h3>
+          <table class="small"><tr><th>Carta no mês</th><th class="r">Valor da carta</th><th class="r">Equivale a</th></tr>${c.cenarios.map(x => `<tr><td>${x.mes}</td><td class="r num">${brl(x.carta)}</td><td class="r num">${x.taxaAnualPct === null ? '—' : x.taxaAnualPct >= 0 ? 'crédito a ' + numBr(x.taxaAnualPct, 1) + '% a.a.' : 'poupar rendendo −' + numBr(-x.taxaAnualPct, 1) + '% a.a.'}</td></tr>`).join('')}</table>
+          <p class="muted tiny" style="margin-bottom:0">Compare com os ${numBr(p.taxaFinAnual, 1)}% a.a. do financiamento: o consórcio só é mais barato se a carta sair cedo (por sorteio ou lance). Se sair no fim, teria sido melhor juntar o dinheiro aplicado.</p></div>
+      </div>
+    </div>`;
+  const fm = $('#f-cons');
+  fm.querySelectorAll('[data-bem]').forEach(b => b.addEventListener('click', () => { S.consP = Object.assign({}, PRESET_BEM[b.dataset.bem]); render(); }));
+  fm.addEventListener('submit', e => {
+    e.preventDefault();
+    fm.querySelectorAll('input[name]').forEach(i => { S.consP[i.name] = parseNum(i.value); });
+    render();
+  });
+}
+</script>

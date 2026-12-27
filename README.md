@@ -1,0 +1,273 @@
+# Projeto Life · PROMPT IA
+
+Um lugar só para controlar a vida: dinheiro, salário e benefícios, investimentos, análise de mercado, planos (como comprar um apê), ideias com feedback, metas, hábitos, saúde, tarefas, compras, agenda, documentos e notas. Tudo com dicas e alertas tirados dos seus próprios dados.
+
+Roda no **Google Apps Script** (web app pessoal, abre no celular e no PC) com uma **planilha do Google** como banco. Custo zero, sem servidor.
+
+Projeto pessoal feito com **engenharia de prompt**: o código foi escrito em parceria com IA (Claude Code), a partir dos requisitos, das regras e das decisões do autor, e validado por testes automatizados e testes no navegador.
+
+---
+
+## Módulos
+
+### 🏠 Início
+- Saldo agora, menor saldo dos próximos 45 dias, contas do mês e salário previsto.
+- **Saldo projetado** dia a dia (gráfico com tooltip).
+- **Dicas e alertas**: contas vencendo, receita atrasada, carteira abaixo do CDI, documento vencendo, sequência de hábito em risco, meta atrás do ritmo, férias vencendo, sinal crítico ou boa hora no mercado…
+- Resumo da carteira, hábitos de hoje (marca com um toque), metas, próximas contas e tarefas do dia.
+- **Lançar por texto**: “paguei 120 de luz”, “gastei 35 no uber ontem”, “recebi 300 de freela”, “conta internet 99,90 dia 15”, “comprar: leite, pão”, “lembrar de renovar CNH sexta”, “peso 78,4”, “dormi 7h”, “bebi 2l”, “li hoje”, “ponto 21:50 06:57”, “ideia: …”, “nota: …”. Cada lançamento tem **desfazer**. O que não for lançamento vira pergunta para o assistente.
+
+### 💰 Financeiro
+- Contas a pagar com **pagamento parcial e adiantado** (vários pagamentos por conta, desfazer pagamento).
+- **Fixas, assinaturas e parcelamentos** que geram as contas dos próximos meses (“4/10 pagas · falta R$ X”).
+- Receitas previstas × recebidas, gastos do dia a dia, divisão por categoria.
+- **Saldo agora**: informe uma vez; o app desconta pagamentos e gastos e soma o que recebe.
+- **Dívidas** (aba do Financeiro), com valor original, valor com juros, proposta à vista e parcelada (dá para colar “Entrada: R$59,90+12xR$52,40”). Para cada uma:
+  - os juros escondidos no parcelado, comparados com o CDI (decide entre à vista e parcelado);
+  - a economia à vista;
+  - a parcela como % da sobra mensal;
+  - até quando vai o registro negativo (5 anos, CDC art. 43).
+
+  O **plano de quitação** parcela as dívidas baratas e junta a sobra para pagar à vista as caras, da mais cara para a mais barata. **Fechar acordo** cria a conta (à vista) ou o parcelamento.
+- **Crédito** (aba do Financeiro): empréstimos, financiamentos (Price ou SAC) e consórcios em andamento. Cada contrato gera as parcelas nas Contas, mostra saldo devedor, juros que faltam e quanto custa quitar hoje. **Amortização extra** simula reduzir o prazo × reduzir a parcela e compara com deixar o dinheiro no CDI; no consórcio, lance livre ou embutido e “fui contemplado”.
+- **Extrato do banco**: importe o OFX ou o CSV (inclusive a fatura do cartão). A prévia sugere o que é cada linha (gasto com categoria, receita, pagamento de uma conta em aberto de mesmo valor, receita prevista confirmada); nada é importado duas vezes, e o que é anterior ao saldo informado não mexe no saldo.
+- **Cartões de crédito**: com fechamento e vencimento, cada compra (à vista ou parcelada) cai na fatura certa, e a fatura vira uma conta a pagar. A compra não sai do saldo no dia nem conta duas vezes no mês. Mostra limite usado e disponível.
+- **Orçamento por categoria**: limite mensal por categoria (com a média dos últimos 3 meses como referência), barra com a marca do “hoje” do mês e aviso no Início a partir de 80% e ao estourar.
+
+### ⏱️ Salário & benefícios
+- **Ponto** dia a dia (ou colar várias linhas). A coluna **Horas** é a hora absoluta do dia: quando preenchida, vale ela e não as batidas (para corrigir erro do RH).
+- HE 50%/100%, adicional noturno (% configurável) com hora reduzida, DSR sobre variáveis, banco de horas, intervalo automático, salário proporcional às horas, HE e noturno pagos no mês seguinte, histórico de salário, **INSS e IRRF 2026** (desconto simplificado + redução da Lei 15.270/2025).
+- **Abono** paga a jornada do dia, mesmo sem batida (como no holerite); a coluna Horas, se preenchida, manda.
+- INSS pela tabela com **parcela a deduzir** (`ROUND(base × alíquota − dedução; 2)`), igual às planilhas de folha.
+- **Descontos e proventos do mês** (consignado CLT, coparticipação, farmácia, bônus, retroativo…), com parcelas: saem no líquido daquele mês. Desconto não mexe em INSS/IR, a não ser que você marque.
+- **Comparação com o RH** por tipo: mensal (vale + salário), 13º 1ª e 2ª parcela e férias. O calculado é refeito a cada abertura.
+- **Mudança de jornada com data** (Configuração → Mudanças de jornada, ex.: `01/03/2027; 7:30`): os dias antes da data seguem a jornada antiga, os seguintes a nova (horas a cumprir, banco e previsão).
+- **Ajuste manual do banco de horas** (± Ajustar banco, ou “banco -0:45 motivo” na barra de texto): positivo ou negativo, conta só no mês escolhido e no saldo daí em diante; não mexe no ponto nem no salário.
+- **Datas de pagamento configuráveis**: vale num dia fixo (ou no dia útil anterior) e salário no 5º dia útil, num dia fixo ou no último dia útil. Feriados municipais e estaduais entram no cálculo.
+- O motor foi conferido ao centavo contra uma planilha de folha real. Esse teste roda só na máquina do autor: os dados reais não fazem parte do repositório.
+- **13º**: avos por mês com 15 dias ou mais, média de HE/noturno/DSR, 1ª parcela até 30/11 sem descontos, 2ª até 20/12 com INSS e IRRF exclusivos. Botão para lançar as duas parcelas em Receitas.
+- **Férias, quanto vou receber**: simulador com início, dias, venda de 10 dias (abono isento) e adiantamento do 13º. Calcula 1/3, INSS, IRRF e a data de pagamento (2 dias antes). Também mostra os períodos aquisitivos, o direito pelo art. 130 (faltas) e o limite para tirar. Avisa quando a data cai nos 2 dias antes de feriado ou domingo (art. 134 §3º). **Registrar** marca os dias como férias no ponto, tira esses dias do salário do mês e cria a receita prevista.
+- **FGTS acumulado**: 8% de salário, variáveis, férias e 13º, depositado no dia 20 do mês seguinte e rendendo 3% a.a. + TR. Inclui gráfico mês a mês, multa de 40% e saldo inicial ajustável.
+- **Espelho de ponto em PDF ou CSV**: o app lê as datas e as batidas (e folga, feriado, atestado, férias) e mostra para conferir antes de importar.
+- **Se eu fizer horas extras**: escolhe as horas (50%, 100%, noturnas) e vê quanto sobra no líquido, com DSR, INSS e IR de verdade, por hora e em qual pagamento cai.
+- **Simular saída**: demissão sem justa causa, pedido, acordo e justa causa. Calcula aviso de 30 dias + 3 por ano, saldo de salário, 13º e férias proporcionais, multa do FGTS e saque.
+
+### 📈 Investimentos
+- Ações, FIIs, ETFs, BDRs, exterior (convertido pelo dólar do dia), **cripto**, CDB/LCI/LCA (% do CDI, IPCA+, pré), Tesouro e poupança.
+- **Lançamento com data passada**: sem preço, o app usa o fechamento daquele dia. “Investi R$ 500 em BTC” calcula a quantidade sozinho.
+- Preço médio, resultado, realizado nas vendas, proventos (estimados pelos dividendos ou lançados), IR estimado da renda fixa (tabela regressiva).
+- **Evolução desde o primeiro investimento** comparada com **“se fosse CDI”** e **“se fosse Ibovespa”** com os mesmos aportes nas mesmas datas. Mostra também a rentabilidade por cota (TWR) contra o CDI.
+- **Foto diária** da carteira (patrimônio, resultado, CDI) e alocação por classe.
+- **Nota de corretagem** (PDF ou texto, padrão SINACOR): compras e vendas viram lançamentos, com as taxas rateadas.
+- **IR mensal de renda variável**: preço médio, isenção de R$ 20 mil em vendas de ações, ETF/BDR 15%, FII 20%, cripto (isenção de R$ 35 mil), compensação de prejuízo, IRRF de 0,005%, DARF mínima de R$ 10 e vencimento. **Lançar DARF** cria a conta.
+- **Alocação-alvo**: diga o % de cada classe; o app distribui o próximo aporte para o que está abaixo do alvo, sem vender nada.
+
+### 🔎 Mercado & análise
+- Pesquisa por ticker ou nome (B3, EUA, índices, dólar, cripto).
+- **Análise com 5 anos de cotações**:
+  - preço com médias de 50 e 200 dias, **tendência por regressão (R²)** e **projeção com faixa de 95%**;
+  - IFR, MACD, Bollinger, volatilidade, queda desde a máxima e beta com o índice;
+  - **cenários de Monte Carlo** para 1 mês, 3 meses e 1 ano;
+  - **notícias com sentimento** lido pelos títulos;
+  - Selic, CDI e IPCA.
+- **Score de −100 a +100** com 10 fatores e **pesos ajustáveis**: tendência, médias, momentum, IFR, MACD, Bollinger, risco, notícias, juros e os **seus acontecimentos**. Um acontecimento é um evento externo com peso de −3 a +3, para um ativo, uma classe ou todos. Sinal: crítico, atenção, neutro, favorável ou boa hora.
+- **Backtest** do score no próprio ativo: o que aconteceu 20 pregões depois de cada sinal, com teste de significância.
+- **Modelo que aprende com cada ativo**: regressão ridge treinada em 65% do histórico e testada nos 35% finais, sem espiar o futuro. Quando o teste não mostra vantagem estatística, o app diz isso em vez de fingir previsão.
+- **Watchlist** com preço-alvo de compra e de venda, e **alertas**: sinal virou crítico ou boa hora, preço-alvo atingido.
+- **Resumo das notícias pela IA** (a favor, riscos, o que acompanhar); sem a chave, a leitura automática do sentimento.
+- **Comparar dois ativos**: base 100, retorno, volatilidade, maior queda, Sharpe contra o CDI, correlação e placar.
+
+### 🏠 Planos & simuladores
+- **Comprar imóvel financiado**:
+  - SAC × Price, com TR, seguros MIP (pela idade) e DFI, tarifa, amortização extra (reduzindo prazo ou parcela) e CET;
+  - **“cabe no bolso?”** comparando com a sua renda real do ponto e as suas despesas (limite de 30% dos bancos);
+  - quanto precisa ter na mão (entrada + ITBI + cartório + avaliação);
+  - juros × amortização ano a ano;
+  - **alugar e investir × comprar**.
+- **Juntar dinheiro**: quanto guardar por mês para chegar a um valor, comparado com a sua sobra mensal. O resultado vira meta com um clique.
+- **À vista × parcelado**: valor presente das parcelas e o desconto mínimo que vale a pena.
+- **Consórcio × financiar × juntar** (carro ou imóvel): custo total de cada caminho, custo efetivo do consórcio pelo mês da carta e se a parcela cabe na sua renda.
+- Planos salvos.
+
+### 💡 Ideias
+- Escreva a ideia e receba uma **avaliação franca** com os seus números. Critérios:
+  - clareza;
+  - **cabe no bolso**;
+  - **retorno × CDI** (payback);
+  - **tempo** (cruza com a sua jornada);
+  - **risco** (dívida, promessa de ganho fácil, volatilidade).
+- Cada avaliação traz alertas, perguntas para pensar e próximos passos.
+- **Feedback escrito da IA** (Gemini) quando a chave está configurada.
+- **Virar plano**: a ideia aprovada vira uma meta (com o custo e um prazo pela sua sobra), uma tarefa e os passos como subtarefas (escritos pela IA, se ligada).
+
+### 🎯 Metas · ❤️ Hábitos & saúde · ✅ Tarefas · 🛒 Compras · 📅 Agenda · 📄 Documentos · 📝 Notas · 🤖 Assistente
+- **Metas** com prazo e ritmo (no ritmo, atrás, atrasada). Podem se atualizar sozinhas pelo saldo, pela carteira, pelo FGTS ou pelo patrimônio. **Revisão do mês** guiada (metas + 4 perguntas), salva como nota; o Início lembra no fim do mês.
+- **Hábitos** com meta semanal, sequência, recorde e grade de 16 semanas. **Saúde**: peso, sono, água, treino, passos, humor e pressão, com tendência por semana. **Remédios** com horários (cada dose para marcar, aviso de atrasada) e **consultas** (na agenda e, se quiser, no Google Agenda). **Sono × turno da noite**: compara o sono depois de uma noite trabalhada (pelo ponto) com os outros dias.
+- **Tarefas** com prioridade, data, repetição e **subtarefas** (concluir a tarefa conclui as filhas). **Compras** com preço por item e **histórico de preços** (último, mínimo, máximo, variação e gráfico); a compra feita **vira gasto** no Financeiro.
+- **Agenda**: tudo que tem data numa linha do tempo, incluindo contas, salário e vale previstos, 13º, férias, tarefas, consultas, documentos, metas e o seu Google Agenda. **Cria eventos** no Google Agenda (com lembrete), também a partir de tarefas e consultas.
+- **Documentos e validades** (CNH, seguro, garantia, IPVA…) com aviso antecipado e **anexo** (foto ou PDF) numa pasta `Life · anexos` do seu Drive. **Notas** em **Markdown com prévia**, busca, tags e fixar.
+- **Assistente (Lumi)**: lança por texto ou responde perguntas com os seus dados (Gemini). Sem a chave, responde com as dicas automáticas. **Resumo da manhã** por e-mail e/ou Telegram (saldo, contas, agenda, remédios, tarefas, alertas). **Bot no Telegram**: mesmos lançamentos por mensagem, `/resumo`, `/saldo`, `/contas`, `/tarefas`; só o seu chat é atendido.
+
+### ✨ Interface
+- Design próprio em CSS (tokens, claro/escuro, mobile com barra inferior), ícones SVG desenhados para o app, esqueletos de carregamento, barra de progresso, botões com carregando, gráficos animados e transição entre telas.
+- **Ctrl+K**: busca de telas e lançamento rápido de qualquer lugar.
+- **Lumi**, o mascote do app: personagem 3D (Three.js/WebGL, com versão SVG se o 3D não abrir) que acompanha o cursor, comemora, fica triste com erro, “pensa” enquanto carrega, dorme quando você some, dá uma dica por tela e abre a conversa num clique.
+
+### ⏰ Rotina diária (gatilho do Apps Script)
+Uma vez por dia (padrão 19h, depois do fechamento da B3) a rotina:
+- gera as contas fixas;
+- atualiza as cotações e tira a foto da carteira;
+- recalcula o score da watchlist e da carteira;
+- cria alertas (sinal crítico ou boa hora, preço-alvo, documento vencendo);
+- opcionalmente, manda um resumo por e-mail.
+
+Liga em **Investimentos → Rotina diária** ou em **Módulos**.
+
+---
+
+## Fontes de dados (sem chave, sem custo)
+
+| Dado | Fonte |
+|---|---|
+| Cotações B3, EUA, índices, dólar, BTC/ETH em US$ | Yahoo Finance (chart v8 e search v1) |
+| Cripto (reserva e busca) | CoinGecko |
+| CDI, Selic, meta Selic, IPCA | Banco Central (SGS: séries 12, 11, 432, 433) |
+| Notícias | Google Notícias (RSS) |
+| IA (opcional) | Gemini, com `GEMINI_API_KEY` nas propriedades do script |
+
+As respostas ficam em cache (CacheService) para não repetir chamadas.
+
+> Ferramenta de estudo. Score, tendência e modelo **não são recomendação de investimento**. Nos testes com ativos reais (PETR4, VALE3, ITUB4, HGLG11, IVVB11, AAPL, BTC), nenhum teve vantagem estatística comprovada, e o app mostra isso em cada análise.
+
+---
+
+## Arquitetura
+
+```
+Projeto-Life_PROMPT-IA/
+├── .clasp.json.example copie para .clasp.json com o seu scriptId (rootDir = src)
+├── package.json         npm test · npm run importar · npm run preview · npm run push
+├── src/                 ← código do Apps Script
+│   ├── 00_Util.js       datas, dias úteis, dinheiro, feriados (puro)
+│   ├── 01_Schema.js     tabelas, categorias e mapa de módulos
+│   ├── 10_Payroll.js    motor do salário (puro)
+│   ├── 11_Finance.js    regras do financeiro (puro)
+│   ├── 12_Insights.js   dicas e alertas (puro)
+│   ├── 13_Beneficios.js FGTS, 13º, férias, rescisão (puro)
+│   ├── 14_Quant.js      indicadores, regressão, Monte Carlo, sentimento, score, backtest, modelo (puro)
+│   ├── 15_Invest.js     posições, renda fixa, IR, histórico × CDI/Ibovespa (puro)
+│   ├── 16_Planos.js     financiamento, alugar × comprar, metas, avaliação de ideias (puro)
+│   ├── 17_Vida.js       hábitos, saúde, metas, documentos, agenda, lançamento por texto (puro)
+│   ├── 18_Mercado.js    fontes de dados (URLs + parsers + cache), usa Http e Kv
+│   ├── 19_Credito.js    empréstimo, financiamento, consórcio, amortização (puro)
+│   ├── 23_Extras.js     extrato, cartão, orçamento, espelho, nota, IR, rebalanceamento, comparar, sono × turno, preços (puro)
+│   ├── 20_Services.js   casos de uso do financeiro, salário, itens, painel
+│   ├── 21_SvcMais.js    casos de uso dos demais módulos + rotina diária
+│   ├── 22_SvcCredito.js casos de uso do crédito
+│   ├── 24_SvcExtras.js  casos de uso das funções novas + resumo da manhã
+│   ├── 30_Api.js        Api.call(acao, payload): única porta da interface
+│   ├── 90_WebApp.js     doGet (template + include) e api() com LockService   ┐
+│   ├── 91_DbSheets.js   Db sobre Google Sheets                                │
+│   ├── 92_Setup.js      setupLife(): cria a planilha                          │ só no
+│   ├── 93_Ai.js         assistente e feedback de ideias (Gemini)              │ servidor
+│   ├── 94_Servidor.js   Http (UrlFetchApp.fetchAll), Kv (CacheService),       │
+│   │                    Google Agenda, anexos no Drive, rotina diária,        │
+│   │                    resumo da manhã e bot do Telegram                     ┘
+│   ├── Index.html       casca da página (inclui os arquivos abaixo)
+│   ├── ui_css.html      design system (tokens, claro/escuro, mobile-first, animações)
+│   ├── ui_icons.html    ícones SVG do app
+│   ├── ui_base.html     infraestrutura, navegação, Ctrl+K e gráficos SVG (tooltip, teclado, tabela)
+│   ├── ui_fin.html      Início e Financeiro
+│   ├── ui_credito.html  aba Crédito
+│   ├── ui_sal.html      Salário, ponto e benefícios
+│   ├── ui_invest.html   Investimentos e Mercado
+│   ├── ui_planos.html   Planos e Ideias
+│   ├── ui_vida.html     Metas, Hábitos, Tarefas, Compras, Agenda, Documentos, Notas, Assistente, Módulos
+│   ├── ui_extras.html   telas das funções novas (extrato, cartões, orçamento, HE, IR, comparar, revisão…)
+│   └── ui_lumi.html     o mascote Lumi (3D + SVG) e o chat flutuante
+├── dev/                 Db em memória, Http gravado/real, seed (dados fictícios), preview, importadores de planilha
+├── dados/               backups gerados e cotações gravadas (só no PC, fora do Git)
+└── tests/               testes em Node (node:test)
+```
+
+**Velocidade:**
+- **No navegador:** cada tela guarda o que recebeu. Ao voltar, ela abre na hora e confere com o servidor em segundo plano, redesenhando só se algo mudou (nunca com modal aberto ou campo em edição). Depois que o app abre, os outros módulos são pré-carregados.
+- **No servidor:** as leituras que não gravam rodam sem lock, e as respostas ficam no CacheService com a versão dos dados (`LIFE_VERSAO`). Qualquer gravação muda a versão, então o cache nunca devolve dado velho.
+
+**Ideia central:** as regras e os serviços **não usam nenhuma API do Google**. Eles conversam com três objetos:
+
+| Objeto | No Apps Script | Nos testes e no preview |
+|---|---|---|
+| `Db` (dados) | planilha do Google | memória ou localStorage |
+| `Http` (internet) | `UrlFetchApp` | respostas gravadas |
+| `Kv` (cache) | `CacheService` | memória |
+
+Por isso o mesmo código roda no Apps Script, nos testes em Node e no navegador (preview).
+
+**Banco** (planilha `DB_Life`, uma aba por tabela):
+- `CFG`;
+- financeiro: `FIN_Contas`, `FIN_Pagamentos`, `FIN_Recorrencias`, `FIN_Receitas`, `FIN_Gastos`, `FIN_Dividas`, `FIN_Contratos`, `FIN_Cartoes`;
+- salário: `PONTO_Dias`, `SAL_Historico`, `FERIAS`;
+- investimentos e mercado: `INV_Ativos`, `INV_Movimentos`, `INV_Snapshots`, `MKT_Watchlist`, `MKT_Alertas`, `MKT_Eventos`;
+- planos e ideias: `PLAN_Planos`, `IDEIAS`;
+- vida: `METAS`, `HAB_Habitos`, `HAB_Registros`, `SAU_Medidas`, `DOC_Itens`, `NOTAS`, `LIFE_Itens` (tarefas, compras, remédios, consultas), `COMP_Precos`;
+- `AI_Log`.
+
+As colunas estão em [`src/01_Schema.js`](src/01_Schema.js) e são lidas pelo nome do cabeçalho. Aba ou coluna nova no schema é criada sozinha na primeira leitura (`setupLife()` faz o mesmo e formata).
+
+---
+
+## Como usar
+
+### Desenvolver no PC
+```bash
+cd Projeto-Life_PROMPT-IA
+npm test              # 100 testes: salário, impostos, benefícios, quant, carteira, crédito, extrato, cartão, IR, comandos…
+npm run importar      # converte uma planilha de folha (.xlsx) num backup do Life em dados/
+npm run importar:contas  # converte uma planilha de contas (.xlsx) num backup em dados/ (modo mesclar)
+npm run preview       # gera dist/preview.html: abra no navegador
+```
+O preview roda o app inteiro no navegador:
+- sem backup em `dados/`, tudo vem de **exemplos fictícios** (`dev/seed.js`);
+- com `dados/dados-reais.json`, o ponto e o salário passam a ser os seus;
+- as cotações, notícias e juros são buscados uma vez no build e gravados em `dados/mkt-gravado.json` (válidos por 12 h). Por isso o preview funciona offline. Para não acessar a internet, use `node dev/build-preview.js --offline`.
+
+Testes que usam dados reais ficam em arquivos `*.local.test.js`, que o Git ignora.
+
+### Publicar no Google
+1. Copie `.clasp.json.example` para `.clasp.json` e coloque o ID do seu projeto do Apps Script. `npm run push` roda os testes e faz `clasp push` de `src/`.
+2. No editor do Apps Script, execute **`setupLife`** uma vez e autorize as permissões:
+   - planilha e Drive (o banco);
+   - acesso externo (cotações, Banco Central, notícias);
+   - gatilhos (rotina diária);
+   - e-mail (resumo);
+   - Agenda (ver e **criar** eventos).
+
+   Ao publicar uma versão que pede permissão nova (como a Agenda com criação de eventos), o Google pede para autorizar de novo na primeira abertura.
+
+   A função cria a pasta `Life` e a planilha `DB_Life`. Se ela já existe, só acrescenta as abas novas.
+3. **Implantar → Nova implantação → App da Web** (executar como você, acesso só você). Salve o link na tela inicial do celular.
+4. (Opcional) Em **Configurações do projeto → Propriedades do script**, adicione `GEMINI_API_KEY` para ligar a IA.
+5. No app, em **Investimentos → Rotina diária → Ligar**, escolha o horário e se quer o e-mail.
+6. (Opcional) **Assistente → Resumo da manhã**: ligue, escolha a hora e se vai por e-mail e/ou Telegram.
+7. (Opcional) **Assistente → Telegram**: crie um bot no @BotFather, cole o token e mande `/start CÓDIGO` para o bot. O token fica nas propriedades do script; um gatilho busca as mensagens a cada 1–30 min (o app é só seu, então não há webhook).
+
+### Primeiro uso
+1. **Módulos → Backup → Importar arquivo…**: escolha `dados/dados-reais.json` (modo substituir). Entram o ponto e toda a configuração do salário.
+   Depois importe `dados/contas-reais.json`, que já vem no modo **mesclar** (não apaga nada; importar de novo atualiza em vez de duplicar).
+2. **Início → ajustar**: informe o saldo atual da conta.
+3. **Financeiro → Fixas & parcelamentos**: aluguel, internet, assinaturas, parcelas.
+4. **Salário & benefícios → FGTS → Saldo inicial e taxas**: se quiser, ajuste pelo saldo do app FGTS.
+5. **Investimentos → + Lançar investimento**: o que você já tem, com a data em que comprou.
+6. **Mercado**: adicione à watchlist o que quer acompanhar, com preço-alvo.
+
+---
+
+## Privacidade
+
+O repositório tem só o código. Ficam fora dele, pelo `.gitignore` em modo lista de permissão:
+- as planilhas (`.xlsx`), os backups e os dados gerados (`dados/`);
+- o preview gerado (`dist/`), que embute os dados de quem o gerou;
+- o `.clasp.json` (ID do projeto) e os testes `*.local.test.js`.
+
+Valores de salário, datas e contas nos testes e nos exemplos são fictícios.

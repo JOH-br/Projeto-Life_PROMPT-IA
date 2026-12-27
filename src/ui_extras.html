@@ -1,0 +1,581 @@
+<script>
+/* ═══════════════ FUNÇÕES NOVAS (as antigas "ideias para depois") ═══════════════
+ * Extrato OFX/CSV · cartões por fatura · orçamento · espelho de ponto (PDF/CSV) · simulador de HE ·
+ * nota de corretagem · IR mensal · rebalanceamento · notícias com IA · comparar ativos · ideia → plano ·
+ * revisão mensal · remédios e consultas · sono × turno · subtarefas · histórico de preços ·
+ * Google Agenda · anexos no Drive · notas em Markdown · resumo matinal · Telegram. */
+
+/* ── arquivos: texto (UTF-8 ou Latin-1), base64 e PDF (pdf.js sob demanda) ── */
+function escolherArquivo(accept) {
+  return new Promise(resolve => {
+    const i = document.createElement('input');
+    i.type = 'file'; i.accept = accept || '';
+    i.onchange = () => resolve(i.files && i.files[0] ? i.files[0] : null);
+    i.click();
+  });
+}
+function lerTextoArquivo(f) {
+  const ler = enc => new Promise((ok, erro) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = erro; r.readAsText(f, enc); });
+  return ler('utf-8').then(t => (t.indexOf('\uFFFD') >= 0 ? ler('iso-8859-1') : t));
+}
+function lerBase64Arquivo(f) {
+  return new Promise((ok, erro) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = erro; r.readAsDataURL(f); });
+}
+let PDFJS = null;
+function carregarPdfJs() {
+  if (PDFJS) return PDFJS;
+  const base = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+  PDFJS = new Promise((ok, erro) => {
+    const s = document.createElement('script');
+    s.src = base + 'pdf.min.js';
+    s.onload = async () => {
+      try {
+        // worker de outra origem não abre direto: vira blob
+        const w = await fetch(base + 'pdf.worker.min.js').then(r => r.text());
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([w], { type: 'text/javascript' }));
+      } catch (e) { /* cai no modo sem worker */ }
+      ok(window.pdfjsLib);
+    };
+    s.onerror = () => { PDFJS = null; erro(new Error('Não consegui carregar o leitor de PDF. Copie e cole o texto do PDF.')); };
+    document.head.appendChild(s);
+  });
+  return PDFJS;
+}
+/** Texto do PDF linha a linha (agrupa os pedaços pela altura na página). */
+async function textoDoPdf(f) {
+  const lib = await carregarPdfJs();
+  const doc = await lib.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise;
+  const linhas = [];
+  for (let p = 1; p <= Math.min(doc.numPages, 30); p++) {
+    const tc = await (await doc.getPage(p)).getTextContent();
+    const porY = {};
+    tc.items.forEach(it => { const y = Math.round(it.transform[5] / 2) * 2; (porY[y] = porY[y] || []).push(it); });
+    Object.keys(porY).map(Number).sort((a, b) => b - a).forEach(y => linhas.push(porY[y].sort((a, b) => a.transform[4] - b.transform[4]).map(i => i.str).join(' ').replace(/\s+/g, ' ').trim()));
+  }
+  return linhas.filter(Boolean).join('\n');
+}
+async function textoDoArquivo(f) {
+  if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') return textoDoPdf(f);
+  return lerTextoArquivo(f);
+}
+
+/* ── Markdown seguro (escapa tudo antes) ── */
+function mdHtml(txt) {
+  const inline = s => esc(s)
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+    .replace(/(^|[\s(])[*_]([^*_\s][^*_]*)[*_](?=[\s).,!?:;]|$)/g, '$1<i>$2</i>')
+    .replace(/~~([^~]+)~~/g, '<s>$1</s>')
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  const out = [];
+  let lista = '', code = false, buf = [];
+  const fechaLista = () => { if (lista) { out.push('</' + lista + '>'); lista = ''; } };
+  String(txt || '').split(/\r?\n/).forEach(l => {
+    if (/^```/.test(l)) { if (code) { out.push('<pre><code>' + esc(buf.join('\n')) + '</code></pre>'); buf = []; code = false; } else { fechaLista(); code = true; } return; }
+    if (code) { buf.push(l); return; }
+    let m;
+    if ((m = l.match(/^(#{1,3})\s+(.*)$/))) { fechaLista(); out.push('<h' + m[1].length + '>' + inline(m[2]) + '</h' + m[1].length + '>'); return; }
+    if (/^\s*(-{3,}|\*{3,})\s*$/.test(l)) { fechaLista(); out.push('<hr>'); return; }
+    if ((m = l.match(/^>\s?(.*)$/))) { fechaLista(); out.push('<blockquote>' + inline(m[1]) + '</blockquote>'); return; }
+    if ((m = l.match(/^\s*[-*+]\s+\[( |x|X)\]\s+(.*)$/))) { if (lista !== 'ul') { fechaLista(); out.push('<ul class="md-check">'); lista = 'ul'; } out.push('<li>' + (m[1] === ' ' ? '☐ ' : '☑ ') + inline(m[2]) + '</li>'); return; }
+    if ((m = l.match(/^\s*[-*+]\s+(.*)$/))) { if (lista !== 'ul') { fechaLista(); out.push('<ul>'); lista = 'ul'; } out.push('<li>' + inline(m[1]) + '</li>'); return; }
+    if ((m = l.match(/^\s*\d+[.)]\s+(.*)$/))) { if (lista !== 'ol') { fechaLista(); out.push('<ol>'); lista = 'ol'; } out.push('<li>' + inline(m[1]) + '</li>'); return; }
+    fechaLista();
+    if (l.trim()) out.push('<p>' + inline(l) + '</p>');
+  });
+  if (code) out.push('<pre><code>' + esc(buf.join('\n')) + '</code></pre>');
+  fechaLista();
+  return out.join('');
+}
+function previaNota(btn) {
+  const m = btn.closest('.modal');
+  const pv = m.querySelector('.nota-previa'), ta = m.querySelector('textarea[name=Texto]');
+  const ver = pv.hidden;
+  pv.hidden = !ver;
+  ta.closest('label').style.display = ver ? 'none' : '';
+  if (ver) pv.innerHTML = mdHtml(ta.value) || '<p class="muted">Nada para mostrar.</p>';
+  btn.innerHTML = ver ? ic('edit') + 'Editar' : ic('book') + 'Prévia';
+}
+
+/* ═══════════════ FINANCEIRO: EXTRATO ═══════════════ */
+const ACOES_EXT = [['gasto', 'Gasto'], ['receita', 'Receita'], ['pagar', 'Pagou uma conta'], ['receber', 'Confirma receita'], ['ignorar', 'Ignorar']];
+let EXT = null;
+function importarExtrato() {
+  const bg = form('Importar extrato do banco', [
+    { html: `<div class="drop" id="ext-drop" tabindex="0">${ic('upload-cloud', 'lg')}<b>Escolher arquivo OFX ou CSV</b><span class="muted small">Exporte no app/site do banco (“extrato” → OFX, Money ou CSV). Também serve o CSV da fatura do cartão.</span></div>` },
+    { name: 'texto', label: 'Ou cole as linhas do extrato', type: 'textarea', rows: 6, ph: '26/12/2026;PADARIA;-12,50\n27/12/2026;PIX RECEBIDO;150,00' },
+    { name: 'inverter', label: 'É fatura de cartão (valores positivos são gastos)', type: 'checkbox' }
+  ], async fd => {
+    EXT = await run('extrato.previa', fd);
+    setTimeout(() => previaExtrato(), 0);
+  }, '', { okLabel: 'Ver prévia', wide: true });
+  bg.querySelector('#ext-drop').onclick = async () => {
+    const f = await escolherArquivo('.ofx,.csv,.txt,.qfx');
+    if (!f) return;
+    bg.querySelector('[name=texto]').value = await lerTextoArquivo(f);
+    bg.querySelector('#ext-drop b').textContent = f.name;
+  };
+}
+function previaExtrato() {
+  const e = EXT;
+  const opts = (sel, l) => ACOES_EXT.filter(([v]) => (v !== 'pagar' || l.valor < 0) && (v !== 'receber' || l.receitaId)).map(([v, n]) => `<option value="${v}" ${v === sel ? 'selected' : ''}>${n}</option>`).join('');
+  const contaOpts = l => `<option value="">— conta —</option>${e.contas.map(c => `<option value="${c.ID}" ${c.ID === l.contaId ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')}`;
+  const bg = form('Prévia do extrato', [{ html: `
+    <div class="row wrap" style="gap:8px;margin-bottom:8px"><span class="chip ok">${e.linhas.length} linhas</span><span class="chip">entradas ${brl(e.entradas)}</span><span class="chip">saídas ${brl(e.saidas)}</span>${e.duplicadas ? `<span class="chip aviso">${e.duplicadas} já importada(s)</span>` : ''}</div>
+    <div class="scroll" style="max-height:52vh"><table class="small ext-tab"><thead><tr><th>Data</th><th>Descrição</th><th class="r">Valor</th><th>O que é</th><th>Categoria / conta</th></tr></thead><tbody>
+    ${e.linhas.map((l, k) => `<tr data-k="${k}" class="${l.duplicada ? 'muted' : ''}"><td class="num">${dBr(l.data)}</td><td>${esc(l.descricao)}</td><td class="r num ${cls(l.valor)}">${brl(l.valor)}</td>
+      <td><select data-f="acao" class="inp sm">${opts(l.acao, l)}</select></td>
+      <td>${l.valor < 0 ? `<input data-f="categoria" class="inp sm" list="dl-cat-ext" value="${esc(l.categoria || '')}" ${l.acao === 'gasto' ? '' : 'hidden'}><select data-f="contaId" class="inp sm" ${l.acao === 'pagar' ? '' : 'hidden'}>${contaOpts(l)}</select>` : `<span class="muted tiny">${l.receitaNome ? esc(l.receitaNome) : ''}</span>`}</td></tr>`).join('')}
+    </tbody></table></div><datalist id="dl-cat-ext">${(S.categorias || []).map(c => `<option value="${esc(c)}">`).join('')}</datalist>
+    <p class="muted tiny">Lançamentos com data anterior ao saldo que você informou não mexem no saldo (já estavam nele). Linhas já importadas são ignoradas sozinhas.</p>` }],
+  async () => {
+    const linhas = e.linhas.map((l, k) => {
+      const tr = bg.querySelector(`tr[data-k="${k}"]`);
+      const v = f => { const el = tr.querySelector(`[data-f="${f}"]`); return el ? el.value : ''; };
+      return Object.assign({}, l, { acao: v('acao') || l.acao, categoria: v('categoria') || l.categoria, contaId: v('contaId') || l.contaId });
+    });
+    const n = await run('extrato.importar', { linhas });
+    toast(`Importado: ${n.gastos} gasto(s), ${n.receitas} receita(s), ${n.pagamentos} pagamento(s)${n.recebimentos ? ', ' + n.recebimentos + ' recebimento(s)' : ''}${n.ignoradas ? ' · ' + n.ignoradas + ' ignorada(s)' : ''}`);
+    render();
+  }, '', { okLabel: 'Importar', wide: true });
+  bg.querySelectorAll('select[data-f=acao]').forEach(s => s.addEventListener('change', () => {
+    const tr = s.closest('tr');
+    const cat = tr.querySelector('[data-f=categoria]'), ct = tr.querySelector('[data-f=contaId]');
+    if (cat) cat.hidden = s.value !== 'gasto';
+    if (ct) ct.hidden = s.value !== 'pagar';
+  }));
+}
+
+/* ═══════════════ FINANCEIRO: CARTÕES ═══════════════ */
+let CARTOES = [];
+async function vCartoes() {
+  CARTOES = await call('cartoes.listar');
+  const body = $('#fin-body');
+  if (!CARTOES.length) {
+    body.innerHTML = `<div class="empty">${ic('card', 'lg')}<b>Nenhum cartão</b><span>Cadastre o cartão com o dia de fechamento e de vencimento. Cada compra lançada nele cai na fatura certa (parcelada ou não) e a fatura vira uma conta a pagar — sem contar duas vezes no saldo.</span><button class="btn pri sm" onclick="novoCartao()">+ Cartão</button></div>`;
+    return;
+  }
+  body.innerHTML = `<div class="row between"><h2>Cartões de crédito</h2><div class="row"><button class="btn sm" onclick="novoGasto(true)">${ic('plus')}Compra no cartão</button><button class="btn pri sm" onclick="novoCartao()">+ Cartão</button></div></div>
+    <div class="grid g2">${CARTOES.map(c => {
+      const ab = c.faturas.find(f => f.aberta);
+      return `<div class="cc-card"><div class="row between"><b style="font-size:16px">${esc(c.Nome)}</b><div class="row"><button class="btn sm ghost" onclick="novoCartao('${c.ID}')" aria-label="editar">${ic('edit')}</button><button class="btn sm ghost danger" onclick="excluir('cartoes.excluir','${c.ID}','Excluir o cartão?')" aria-label="excluir">${ic('trash')}</button></div></div>
+        <div class="muted small">fecha dia ${c.Fechamento} · vence dia ${c.Vencimento}</div>
+        <div class="row between" style="margin-top:10px"><div><span class="muted tiny">Fatura aberta (${compNome(c.faturaAtual)})</span><div class="val sm num">${brl(ab ? ab.total : 0)}</div></div>
+          ${c.Limite ? `<div style="text-align:right"><span class="muted tiny">Disponível</span><div class="val sm num ${c.disponivel < 0 ? 'neg' : ''}">${brl(c.disponivel)}</div></div>` : ''}</div>
+        ${c.Limite ? `<div class="bar" style="margin-top:8px" title="${c.usoPct}% do limite"><i style="width:${Math.min(100, c.usoPct)}%;${c.usoPct >= 80 ? 'background:var(--amber)' : ''}"></i></div><div class="tiny muted">${c.usoPct}% de ${brl(c.Limite)} em aberto</div>` : ''}
+      </div>`;
+    }).join('')}</div>
+    ${CARTOES.map(c => `<h3 style="margin-top:18px">${esc(c.Nome)} · faturas</h3>${c.faturas.length ? `<div class="list">${c.faturas.map(f => `<details class="item fat"><summary class="row between" style="width:100%"><span><b>${compNome(f.comp)}</b> <span class="muted small">fecha ${dBr(f.fechamento)} · vence ${dBr(f.vencimento)}</span> ${f.aberta ? '<span class="chip dica">aberta</span>' : ''}${f.status === 'paga' ? '<span class="chip paga">paga</span>' : f.status === 'vencida' ? '<span class="chip alerta">vencida</span>' : ''}</span><b class="num">${brl(f.total)}</b></summary>
+      <table class="small" style="margin-top:6px">${f.itens.map(i => `<tr><td class="num muted">${dBr(i.data)}</td><td>${esc(i.descricao)}${i.parcela ? ` <span class="chip">${i.parcela}</span>` : ''}</td><td class="muted">${esc(i.categoria)}</td><td class="r num">${brl(i.valor)}</td></tr>`).join('')}</table>
+      ${f.contaId && f.status !== 'paga' ? `<div class="row" style="justify-content:flex-end;margin-top:6px"><button class="btn sm pri" onclick="pagarConta({ID:'${f.contaId}', d:'Fatura ${esc(c.Nome)}', r:${f.total}})">Pagar fatura</button></div>` : ''}</details>`).join('')}</div>` : '<div class="muted small">Sem compras lançadas.</div>'}`).join('')}`;
+}
+function novoCartao(id) {
+  const c = id ? CARTOES.find(x => x.ID === id) : {};
+  form(id ? 'Editar cartão' : 'Novo cartão', [
+    { name: 'Nome', label: 'Nome', value: c.Nome, ph: 'Ex.: Cartão do banco X' },
+    { name: 'Fechamento', label: 'Dia do fechamento', type: 'number', value: c.Fechamento || '', help: 'Compra feita a partir desse dia cai na fatura seguinte.' },
+    { name: 'Vencimento', label: 'Dia do vencimento', type: 'number', value: c.Vencimento || '' },
+    { name: 'Limite', label: 'Limite (opcional)', type: 'money', value: c.Limite ? brlInput(c.Limite) : '' }
+  ], async fd => { await run('cartoes.salvar', Object.assign({ ID: c.ID }, fd), 'Cartão salvo'); render(); });
+}
+
+/* ═══════════════ FINANCEIRO: ORÇAMENTO ═══════════════ */
+const ORC_COR = { estourou: 'var(--red)', alerta: 'var(--amber)', ritmo: 'var(--blue)', ok: 'var(--green)' };
+const ORC_TXT = { estourou: 'estourou', alerta: 'perto do limite', ritmo: 'acima do ritmo', ok: 'no controle' };
+let ORC = null;
+async function vOrcamento() {
+  ORC = await call('orcamento', { comp: S.comp });
+  const o = ORC, body = $('#fin-body');
+  const tot = o.total;
+  body.innerHTML = `<div class="row between wrap"><h2>Orçamento por categoria · ${compNome(o.comp)}</h2><button class="btn pri sm" onclick="editarOrcamento()">${ic('edit')}Definir limites</button></div>
+    ${o.status.length ? `<div class="row wrap" style="gap:18px;margin:6px 0 12px"><div><span class="muted tiny">Gasto nas categorias com limite</span><div class="val sm num">${brl(tot.gasto)} <span class="muted small">de ${brl(tot.limite)}</span></div></div>
+      <div><span class="muted tiny">Mês decorrido</span><div class="val sm num">${o.status[0].mesPct}%</div></div></div>
+      <div class="orc">${o.status.map(s => `<div class="orc-l"><div class="row between"><b>${esc(s.categoria)}</b><span class="small"><span class="num">${brl(s.gasto)}</span> <span class="muted">de ${brl(s.limite)}</span> <span class="chip" style="color:${ORC_COR[s.nivel]}">${ORC_TXT[s.nivel]}</span></span></div>
+        <div class="orc-bar"><i style="width:${Math.min(100, s.pct)}%;background:${ORC_COR[s.nivel]}"></i><b style="left:${Math.min(100, s.mesPct)}%" title="hoje (${s.mesPct}% do mês)"></b></div>
+        <div class="tiny muted">${s.resta >= 0 ? 'restam ' + brl(s.resta) : 'passou ' + brl(-s.resta)} · ${numBr(s.pct, 0)}%${o.media[s.categoria] ? ' · média 3 meses ' + brl(o.media[s.categoria]) : ''}</div></div>`).join('')}</div>
+      <p class="muted tiny">A marca vertical é o “hoje” do mês: barra passando dela = gastando mais rápido que o mês anda. Aviso no Início a partir de 80%.</p>`
+      : `<div class="empty">${ic('pie', 'lg')}<b>Sem limites ainda</b><span>Defina quanto quer gastar por categoria. O app mostra o quanto já foi, avisa em 80% e quando estourar — somando contas do mês, gastos e compras no cartão.</span></div>`}
+    ${o.semLimite.length ? `<details style="margin-top:12px"><summary>Categorias sem limite neste mês (${o.semLimite.length})</summary><table class="small">${o.semLimite.map(s => `<tr><td>${esc(s.categoria)}</td><td class="r num">${brl(s.gasto)}</td><td class="r"><button class="btn sm ghost" onclick="editarOrcamento('${esc(s.categoria)}')">definir</button></td></tr>`).join('')}</table></details>` : ''}`;
+}
+function editarOrcamento(so) {
+  const o = ORC;
+  const cats = Array.from(new Set([].concat(Object.keys(o.limites), Object.keys(o.media), o.semLimite.map(s => s.categoria), S.categorias || []))).filter(c => !so || c === so);
+  form(so ? 'Limite: ' + so : 'Limites do orçamento (por mês)', cats.map(c => ({ name: 'c_' + c, label: c + (o.media[c] ? ' · média ' + brl(o.media[c]) : ''), type: 'money', value: o.limites[c] ? brlInput(o.limites[c]) : '', ph: o.media[c] ? brlInput(o.media[c]) : 'sem limite' })),
+    async fd => {
+      const limites = {};
+      Object.keys(fd).forEach(k => { limites[k.slice(2)] = fd[k]; });
+      await run('orcamento.salvar', { limites, comp: S.comp }, 'Orçamento salvo'); render();
+    }, '<p class="muted small" style="margin-top:0">Deixe em branco para não acompanhar a categoria.</p>', { wide: !so });
+}
+
+/* ═══════════════ SALÁRIO: ESPELHO DE PONTO E SIMULADOR DE HE ═══════════════ */
+function importarEspelho() {
+  const bg = form('Importar espelho de ponto', [
+    { html: `<div class="drop" id="esp-drop" tabindex="0">${ic('upload-cloud', 'lg')}<b>Escolher PDF ou CSV do espelho</b><span class="muted small">O app lê as datas e as batidas (hh:mm) de cada linha. Folga, feriado, atestado e férias pelo texto.</span></div>` },
+    { name: 'texto', label: 'Ou cole o texto do espelho', type: 'textarea', rows: 7, ph: '01/12/2026 seg 21:50 02:00 03:00 06:57\n02/12/2026 ter Folga' }
+  ], async fd => {
+    const r = await run('ponto.espelho', fd);
+    setTimeout(() => form('Conferir antes de importar', [
+      { html: `<p class="muted small" style="margin-top:0">${r.dias.length} dia(s). Dias que já tinham batidas são substituídos. Corrija o texto se algo estiver errado.</p>
+        <div class="scroll" style="max-height:30vh;margin-bottom:8px"><table class="small"><thead><tr><th>Dia</th><th>Tipo</th><th>Batidas</th><th>Já tinha</th></tr></thead><tbody>${r.dias.map(d => `<tr><td class="num">${dBrY(d.data)}</td><td>${esc(d.tipo)}</td><td class="num">${esc(d.marcacoes.join(' '))}</td><td class="muted">${esc(d.existente || '')}</td></tr>`).join('')}</tbody></table></div>` },
+      { name: 'texto', label: 'Linhas que serão importadas', type: 'textarea', rows: 8, value: r.texto }
+    ], async f2 => { const x = await run('ponto.importar', f2); toast(x.importados + ' dia(s) importado(s)' + (x.erros.length ? ' · ' + x.erros.length + ' com erro' : '')); render(); }, '', { okLabel: 'Importar', wide: true }), 0);
+  }, '', { okLabel: 'Ler', wide: true });
+  bg.querySelector('#esp-drop').onclick = async () => {
+    const f = await escolherArquivo('.pdf,.csv,.txt');
+    if (!f) return;
+    const b = bg.querySelector('#esp-drop b');
+    b.textContent = 'Lendo ' + f.name + '…';
+    try { bg.querySelector('[name=texto]').value = await textoDoArquivo(f); b.textContent = f.name; }
+    catch (e) { b.textContent = 'Não consegui ler: ' + (e.message || e); }
+  };
+}
+
+S.he = { he50: 10, he100: 0, noturnas: 0 };
+async function vSimHE() {
+  const el = $('#sal');
+  el.innerHTML = `<div class="grid g2" style="grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)">
+    <div class="card"><h2>Se eu fizer horas extras…</h2><p class="muted small" style="margin-top:0">Usa o seu salário, o DSR, o INSS e o IR de verdade — a diferença é o que sobra no bolso.</p>
+      <form id="he-f" class="he-form">
+        <label class="f"><span>Mês em que vai fazer</span><input type="month" name="comp" value="${S.comp}"></label>
+        <label class="f"><span>Horas extras em dia útil (${'50%'})</span><input name="he50" inputmode="decimal" value="${numBr(S.he.he50, 0)}"><input type="range" min="0" max="60" step="1" value="${S.he.he50}" data-for="he50"></label>
+        <label class="f"><span>Horas em folga, domingo ou feriado (100%)</span><input name="he100" inputmode="decimal" value="${numBr(S.he.he100, 0)}"><input type="range" min="0" max="48" step="1" value="${S.he.he100}" data-for="he100"></label>
+        <label class="f"><span>Dessas, quantas entre 22h e 5h</span><input name="noturnas" inputmode="decimal" value="${numBr(S.he.noturnas, 0)}"><input type="range" min="0" max="60" step="1" value="${S.he.noturnas}" data-for="noturnas"></label>
+      </form></div>
+    <div class="card" id="he-res"><div class="loading">Calculando…</div></div></div>`;
+  const f = $('#he-f');
+  let t = null;
+  const calc = () => { clearTimeout(t); t = setTimeout(pintaHE, 250); };
+  f.querySelectorAll('input[type=range]').forEach(r => r.addEventListener('input', () => { f.elements[r.dataset.for].value = r.value; calc(); }));
+  f.querySelectorAll('input:not([type=range])').forEach(i => i.addEventListener('input', () => { const r = f.querySelector(`[data-for="${i.name}"]`); if (r) r.value = parseNum(i.value); calc(); }));
+  pintaHE();
+}
+async function pintaHE() {
+  const f = $('#he-f');
+  if (!f) return;
+  S.he = { he50: parseNum(f.elements.he50.value), he100: parseNum(f.elements.he100.value), noturnas: parseNum(f.elements.noturnas.value) };
+  const el = $('#he-res');
+  if (!(S.he.he50 + S.he.he100 > 0) && !(S.he.noturnas > 0)) { el.innerHTML = '<div class="empty">Escolha as horas ao lado.</div>'; return; }
+  let r;
+  try { r = await call('salario.he', Object.assign({ comp: f.elements.comp.value || S.comp }, S.he)); } catch (e) { el.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  el.innerHTML = `<div class="grid g2"><div class="kpi"><span class="lbl">A mais no líquido</span><div class="val pos">+${brl(r.deltaLiquido)}</div><div class="note">cai no pagamento de ${compNome(r.compPaga)} (${dBr(r.dataPagamento)})</div></div>
+      <div class="kpi"><span class="lbl">Por hora, no bolso</span><div class="val">${r.porHoraLiquida !== null ? brl(r.porHoraLiquida) : '—'}</div><div class="note">bruto ${r.porHoraBruta !== null ? brl(r.porHoraBruta) : '—'}/h · hora normal ${brl(r.valorHora)}</div></div></div>
+    <div class="seg" style="height:14px;margin:14px 0 6px" role="img" aria-label="Para onde vai o bruto"><i style="width:${r.deltaLiquido / r.deltaBruto * 100}%;background:var(--s1)" title="líquido"></i><i style="width:${r.impostos / r.deltaBruto * 100}%;background:var(--s2)" title="INSS + IR"></i></div>
+    ${legenda([{ nome: 'fica com você ' + brl(r.deltaLiquido), cor: 'var(--s1)', box: true }, { nome: 'INSS + IR ' + brl(r.impostos), cor: 'var(--s2)', box: true }])}
+    <table class="small" style="margin-top:8px"><thead><tr><th>Verba</th><th class="r">Sem</th><th class="r">Com</th><th class="r">Diferença</th></tr></thead><tbody>
+      ${r.itens.map(i => `<tr><td>${esc(i.nome)} <span class="muted tiny">${esc(i.ref || '')}</span></td><td class="r num">${brl(i.antes)}</td><td class="r num">${brl(i.depois)}</td><td class="r num pos">+${brl(i.diferenca)}</td></tr>`).join('')}
+      <tr><td>INSS</td><td class="r num">${brl(r.antes.inss)}</td><td class="r num">${brl(r.depois.inss)}</td><td class="r num ${r.depois.inss - r.antes.inss > 0 ? 'neg' : 'muted'}">${r.depois.inss - r.antes.inss > 0 ? '−' + brl(r.depois.inss - r.antes.inss) : '—'}</td></tr>
+      <tr><td>IRRF</td><td class="r num">${brl(r.antes.irrf)}</td><td class="r num">${brl(r.depois.irrf)}</td><td class="r num ${r.depois.irrf - r.antes.irrf > 0 ? 'neg' : 'muted'}">${r.depois.irrf - r.antes.irrf > 0 ? '−' + brl(r.depois.irrf - r.antes.irrf) : '—'}</td></tr>
+      <tr><td><b>Líquido</b></td><td class="r num">${brl(r.antes.liquido)}</td><td class="r num"><b>${brl(r.depois.liquido)}</b></td><td class="r num pos"><b>+${brl(r.deltaLiquido)}</b></td></tr>
+    </tbody></table>
+    <p class="muted tiny">Mais FGTS: ${brl(r.fgts)} (8% do bruto a mais, vai para o fundo). Horas noturnas somam o adicional noturno. A empresa pode mandar as horas para o banco em vez de pagar.</p>`;
+}
+
+/* ═══════════════ INVESTIMENTOS: NOTA, IR, REBALANCEAMENTO ═══════════════ */
+let NOTA = null;
+function importarNota() {
+  const bg = form('Nota de corretagem', [
+    { html: `<div class="drop" id="nota-drop" tabindex="0">${ic('upload-cloud', 'lg')}<b>Escolher o PDF da nota</b><span class="muted small">Padrão SINACOR (a maioria das corretoras). Compras e vendas viram lançamentos, com as taxas rateadas.</span></div>` },
+    { name: 'texto', label: 'Ou cole o texto da nota', type: 'textarea', rows: 7, ph: 'Data pregão 15/12/2026\n1-BOVESPA C VISTA PETR4 PN N2 100 38,50 3.850,00 D' }
+  ], async fd => {
+    NOTA = await run('inv.nota.previa', fd);
+    setTimeout(previaNotaCorretagem, 0);
+  }, '', { okLabel: 'Ler nota', wide: true });
+  bg.querySelector('#nota-drop').onclick = async () => {
+    const f = await escolherArquivo('.pdf,.txt');
+    if (!f) return;
+    const b = bg.querySelector('#nota-drop b');
+    b.textContent = 'Lendo ' + f.name + '…';
+    try { bg.querySelector('[name=texto]').value = await textoDoArquivo(f); b.textContent = f.name; }
+    catch (e) { b.textContent = 'Não consegui ler: ' + (e.message || e); }
+  };
+}
+function previaNotaCorretagem() {
+  const n = NOTA;
+  const CL = [['acao', 'Ação'], ['fii', 'FII'], ['etf', 'ETF'], ['bdr', 'BDR']];
+  const bg = form('Conferir a nota', [
+    { name: 'data', label: 'Data do pregão', type: 'date', value: n.data },
+    { html: `<div class="scroll"><table class="small"><thead><tr><th></th><th>Operação</th><th>Ticker</th><th>Classe</th><th class="r">Qtd.</th><th class="r">Preço</th><th class="r">Taxas</th></tr></thead><tbody>
+      ${n.operacoes.map((o, k) => `<tr data-k="${k}"><td><input type="checkbox" data-f="ok" checked aria-label="importar"></td><td><span class="chip ${o.tipo === 'compra' ? 'ok' : 'aviso'}">${o.tipo}</span><div class="tiny muted">${esc(o.especificacao)}</div></td>
+        <td><input class="inp sm" data-f="ticker" value="${esc(o.ticker)}" style="width:90px" placeholder="ticker"></td><td><select class="inp sm" data-f="classe">${CL.map(([v, l]) => `<option value="${v}" ${v === o.classe ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
+        <td class="r num">${numBr(o.quantidade, 0)}</td><td class="r num">${brl(o.preco)}</td><td class="r num">${brl(o.taxas)}</td></tr>`).join('')}</tbody></table></div>
+      <p class="muted tiny">Taxas da nota: ${brl(n.taxas)} (rateadas pelo valor de cada operação). Sem ticker na nota? Escreva o código (ex.: PETR4).</p>` }
+  ], async fd => {
+    const ops = n.operacoes.map((o, k) => {
+      const tr = bg.querySelector(`tr[data-k="${k}"]`);
+      return Object.assign({}, o, { ignorar: !tr.querySelector('[data-f=ok]').checked, ticker: tr.querySelector('[data-f=ticker]').value.trim().toUpperCase(), classe: tr.querySelector('[data-f=classe]').value });
+    });
+    const r = await run('inv.nota.importar', { data: fd.data, operacoes: ops });
+    toast(r.importadas + ' operação(ões) lançada(s)'); render();
+  }, '', { okLabel: 'Lançar', wide: true });
+}
+
+S.aporte = 1000;
+async function pintaInvExtras() {
+  const el = $('#inv-extras');
+  if (!el || !CART) return;
+  const aloc = CART.resumo.alocacao.map(a => ({ classe: a.classe, valor: a.valor }));
+  const [rb, ir] = await Promise.all([call('inv.rebalancear', { alocacao: aloc, aporte: S.aporte }), call('inv.ir')]);
+  const temAlvo = Object.keys(rb.alvo).length > 0;
+  const ultimos = ir.meses.slice(0, 6);
+  el.innerHTML = `<div class="grid g2">
+    <div class="card"><div class="row between wrap"><h2>${ic('scale')} Alocação-alvo e próximo aporte</h2><button class="btn sm" onclick="editarAlvo()">${ic('edit')}${temAlvo ? 'Alvo' : 'Definir alvo'}</button></div>
+      ${temAlvo ? `<form class="row wrap" style="margin:4px 0 10px" onsubmit="event.preventDefault();S.aporte=parseNum(this.v.value);pintaInvExtras()"><span class="small">Vou aportar</span><input name="v" class="inp" style="width:130px" inputmode="decimal" value="${brlInput(S.aporte)}"><button class="btn sm pri">Distribuir</button></form>
+        <table class="small"><thead><tr><th>Classe</th><th class="r">Hoje</th><th class="r">Alvo</th><th class="r">Aportar</th><th class="r hide-m">Depois</th></tr></thead><tbody>
+        ${rb.linhas.map(l => `<tr><td>${esc(l.classe)}</td><td class="r num">${numBr(l.pct, 1)}%<div class="tiny muted">${brl(l.valor)}</div></td><td class="r num">${numBr(l.alvoPct, 1)}%</td><td class="r num ${l.aporte > 0 ? 'pos' : 'muted'}"><b>${l.aporte > 0 ? brl(l.aporte) : '—'}</b></td><td class="r num hide-m">${numBr(l.depoisPct, 1)}%</td></tr>`).join('')}</tbody></table>
+        <p class="muted tiny">${rb.precisaRebalancear ? `A maior distância do alvo é de ${numBr(rb.desvioMax, 1)} p.p. — o aporte acima corrige sem vender nada.` : 'Carteira perto do alvo (nenhuma classe a mais de 5 p.p.).'} Para chegar exatamente ao alvo hoje: ${rb.linhas.filter(l => Math.abs(l.ajuste) >= 1).map(l => esc(l.classe) + ' ' + (l.ajuste > 0 ? '+' : '') + brl(l.ajuste)).join(' · ') || 'nada a ajustar'}.</p>`
+      : `<div class="empty">${ic('pie', 'lg')}<span>Diga quanto quer em cada classe (ex.: 50% renda fixa, 30% ações, 20% FIIs). O app mostra para onde vai cada aporte — sem precisar vender.</span></div>`}</div>
+    <div class="card"><div class="row between wrap"><h2>${ic('receipt')} IR sobre vendas (mês a mês)</h2>${ir.prejuizoComum || ir.prejuizoFii ? `<span class="chip">prejuízo a compensar ${brl(ir.prejuizoComum + ir.prejuizoFii)}</span>` : ''}</div>
+      ${ultimos.length ? `<table class="small"><thead><tr><th>Mês</th><th class="r">Vendas ações</th><th class="r">Lucro</th><th class="r">DARF</th><th></th></tr></thead><tbody>
+        ${ultimos.map(m => { const lucro = m.classes.reduce((s, c) => s + c.lucro, 0); const devido = m.darf + m.cripto.imposto; return `<tr><td>${compNome(m.comp)}${m.daytrade.length ? ` <span class="chip aviso" title="day trade não apurado aqui">DT</span>` : ''}</td><td class="r num">${brl(m.vendasAcoes)}${m.isentoAcoes ? '<div class="tiny pos">isento (≤ 20 mil)</div>' : ''}</td><td class="r num ${cls(lucro)}">${brl(lucro)}</td>
+          <td class="r num"><b>${devido > 0 ? brl(devido) : m.acumulado ? '<span class="muted tiny">acumula ' + brl(m.acumulado) + '</span>' : '—'}</b>${devido > 0 ? `<div class="tiny muted">vence ${dBr(m.vencimento)} · ${m.darf ? '6015' : ''}${m.darf && m.cripto.imposto ? ' + ' : ''}${m.cripto.imposto ? '4600' : ''}</div>` : ''}</td>
+          <td class="r">${devido > 0 ? (m.contaLancada ? '<span class="chip ok">nas contas</span>' : `<button class="btn sm" onclick="lancarDarf('${m.comp}')">Lançar DARF</button>`) : ''}</td></tr>`; }).join('')}</tbody></table>
+        <p class="muted tiny">Ações: lucro isento com vendas até R$ 20 mil no mês; 15% acima. ETF e BDR 15%, FII 20% (sem isenção); prejuízo compensa nos meses seguintes. Cripto: isento até R$ 35 mil de vendas no mês. Desconta o IRRF de 0,005%. Day trade fica de fora. Confira com o informe da corretora.</p>`
+      : `<div class="empty">Sem vendas lançadas. Quando você vender, o app apura o imposto do mês e lembra da DARF.</div>`}</div></div>`;
+}
+function editarAlvo() {
+  const atual = CART.resumo.alocacao.map(a => a.classe);
+  call('inv.rebalancear', { alocacao: [], aporte: 0 }).then(rb => {
+    const classes = Array.from(new Set(atual.concat(Object.keys(rb.alvo), Object.values(CART.classes || {}).map(c => c.nome))));
+    form('Alocação-alvo (%)', classes.map(c => ({ name: 'a_' + c, label: c, type: 'dec', value: rb.alvo[c] || '', ph: '0' })), async fd => {
+      const alvo = {};
+      Object.keys(fd).forEach(k => { alvo[k.slice(2)] = fd[k]; });
+      await run('inv.alvo.salvar', { alvo }, 'Alvo salvo');
+      pintaInvExtras();
+    }, '<p class="muted small" style="margin-top:0">A soma precisa dar 100%. Deixe em branco o que não quer ter.</p>');
+  });
+}
+async function lancarDarf(comp) { await run('inv.ir.darf', { comp }, 'DARF lançada nas contas'); pintaInvExtras(); }
+
+/* ═══════════════ MERCADO: NOTÍCIAS COM IA E COMPARAR ═══════════════ */
+async function noticiasIa(btn) {
+  const el = $('#ana-ia');
+  if (!el) return;
+  el.innerHTML = '<div class="sk-line" style="width:90%"></div><div class="sk-line" style="width:70%"></div>';
+  try {
+    const r = await run('mkt.noticias.ia', { ticker: S.ticker });
+    const lista = (t, xs, c) => xs && xs.length ? `<div class="small" style="margin-top:6px"><b style="color:${c}">${t}</b><ul style="margin:2px 0 0;padding-left:18px">${xs.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '';
+    el.innerHTML = `<div class="ia-box">${ic('sparkles', 'sm')} <b>${r.modo === 'ia' ? 'Leitura da IA' : 'Leitura automática'}</b>${r.tom ? ` <span class="chip">${esc(r.tom)}</span>` : ''}<p class="small" style="margin:6px 0 0">${esc(r.resumo)}</p>
+      ${lista('A favor', r.positivos, 'var(--green)')}${lista('Riscos', r.riscos, 'var(--red)')}${lista('O que acompanhar', r.acompanhar, 'var(--blue)')}
+      ${r.aviso ? `<p class="muted tiny" style="margin:6px 0 0">${esc(r.aviso)}</p>` : ''}</div>`;
+    if (btn) btn.remove();
+  } catch (e) { el.innerHTML = ''; }
+}
+
+S.cmpA = S.cmpA || 'BOVA11'; S.cmpB = S.cmpB || 'IVVB11';
+async function vComparar() {
+  const el = $('#mkt');
+  el.innerHTML = `<div class="card"><form class="row wrap" id="cmp-f" style="gap:8px"><input name="a" class="inp" style="width:140px" value="${esc(S.cmpA)}" placeholder="Ativo A"><span class="muted">×</span><input name="b" class="inp" style="width:140px" value="${esc(S.cmpB)}" placeholder="Ativo B"><button class="btn pri">${ic('swap')}Comparar</button><span class="muted small">ação, FII, ETF, índice, cripto (ex.: PETR4 × VALE3, BTC × IVVB11, ^BVSP × SMAL11)</span></form></div>
+    <div id="cmp"></div>`;
+  $('#cmp-f').addEventListener('submit', e => { e.preventDefault(); S.cmpA = e.target.elements.a.value.trim().toUpperCase(); S.cmpB = e.target.elements.b.value.trim().toUpperCase(); pintaComparar(); });
+  pintaComparar();
+}
+async function pintaComparar() {
+  const el = $('#cmp');
+  if (!S.cmpA || !S.cmpB) return;
+  el.innerHTML = '<div class="card"><div class="loading">Baixando o histórico dos dois…</div></div>';
+  let r;
+  try { r = await call('mkt.comparar', { a: S.cmpA, b: S.cmpB }); } catch (e) { el.innerHTML = `<div class="card"><div class="empty">${esc(e.message)}</div></div>`; return; }
+  const linha = (n, fa, fb, fmt, melhor) => `<tr><td>${n}</td><td class="r num ${melhor === 'a' ? 'pos' : ''}">${fa === null ? '—' : fmt(fa)}</td><td class="r num ${melhor === 'b' ? 'pos' : ''}">${fb === null ? '—' : fmt(fb)}</td></tr>`;
+  const v = (k) => (r.criterios.find(c => c.nome.indexOf(k) === 0) || {}).vencedor;
+  el.innerHTML = `<div class="grid g2" style="grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)">
+    <div class="card"><div class="row between wrap"><h2>${esc(r.nomes[0])} × ${esc(r.nomes[1])}</h2><span class="chip">placar ${r.placar[0]} × ${r.placar[1]}</span></div><div id="g-cmp"></div>
+      <p class="muted tiny">Base 100 no primeiro dia em comum: mostra quanto R$ 100 teriam virado em cada um.</p></div>
+    <div class="card"><table class="small"><thead><tr><th></th><th class="r">${esc(r.nomes[0])}</th><th class="r">${esc(r.nomes[1])}</th></tr></thead><tbody>
+      ${linha('Retorno no período', r.ma.retornoPct, r.mb.retornoPct, x => pct(x), v('Rendeu'))}
+      ${linha('Ao ano', r.ma.anualPct, r.mb.anualPct, x => pct(x), '')}
+      ${linha('12 meses', r.ma.r12m, r.mb.r12m, x => pct(x), '')}
+      ${linha('Volatilidade a.a.', r.ma.volPct, r.mb.volPct, x => numBr(x, 1) + '%', v('Oscila'))}
+      ${linha('Maior queda', -r.ma.drawdownPct, -r.mb.drawdownPct, x => pct(x), v('Caiu'))}
+      ${linha('Sharpe (× CDI ' + numBr(r.cdiAnual, 1) + '%)', r.ma.sharpe, r.mb.sharpe, x => numBr(x, 2), v('Mais retorno'))}
+    </tbody></table>
+    <div class="small" style="margin-top:10px">${r.leitura.map(l => `<p style="margin:4px 0">${esc(l)}</p>`).join('')}</div>
+    ${r.correlacao !== null ? `<div class="tiny muted">Correlação ${numBr(r.correlacao, 2)} · beta de ${esc(r.nomes[0])} em relação a ${esc(r.nomes[1])}: ${numBr(r.beta, 2)}</div>` : ''}</div></div>`;
+  const series = [{ nome: r.nomes[0], cor: 'var(--s1)', y: r.a }, { nome: r.nomes[1], cor: 'var(--s2)', y: r.b }];
+  $('#g-cmp').insertAdjacentHTML('beforebegin', legenda(series));
+  chartLine($('#g-cmp'), { x: r.datas, series, fmtY: x => numBr(x, 0), fmtX: d => d.slice(5, 7) + '/' + d.slice(2, 4), tooltipX: dBrY, altura: 260, refY: [{ v: 100, rotulo: '100', cor: 'var(--axis)' }] });
+}
+
+/* ═══════════════ IDEIAS → PLANO ═══════════════ */
+async function ideiaPlano(id, btn) {
+  const r = await run('ideias.plano', { ID: id });
+  toast('Virou plano: ' + (r.meta ? 'meta de ' + brl(r.meta.Alvo) + ' + ' : '') + r.passos.length + ' passos em Tarefas', false, { label: 'Ver tarefas', fn: () => go('tarefas') });
+  if (window.Lumi) Lumi.reagir('feliz');
+  render();
+}
+
+/* ═══════════════ METAS: REVISÃO MENSAL ═══════════════ */
+async function revisaoMes() {
+  const r = await run('metas.revisao');
+  const fmt = m => m.unidade === 'R$' ? brlInput(m.atual) : m.atual;
+  const passos = [
+    { t: 'Metas', html: r.metas.length ? r.metas.map(m => `<label class="f"><span>${esc(m.titulo)} <span class="muted tiny">${m.pct}% · alvo ${m.unidade === 'R$' ? brl(m.alvo) : m.alvo + ' ' + esc(m.unidade || '')}${m.vinculo !== 'manual' ? ' · atualiza sozinha' : ''}</span></span><input name="m_${m.id}" inputmode="decimal" value="${esc(fmt(m))}" ${m.vinculo !== 'manual' ? 'disabled' : ''}></label>`).join('') : '<p class="muted">Sem metas em andamento.</p>' }
+  ].concat(r.perguntas.map(([k, q]) => ({ t: q, html: `<label class="f"><span>${esc(q)}</span><textarea name="r_${k}" rows="4" placeholder="Escreva à vontade…"></textarea></label>` })));
+  const bg = document.createElement('div');
+  bg.className = 'modal-bg';
+  bg.innerHTML = `<form class="modal wide wiz"><div class="row between" style="margin-bottom:6px"><h2 style="margin:0">${ic('calendar')} Revisão de ${compNome(r.comp)}</h2><button type="button" class="btn ghost sm" data-x aria-label="fechar">${ic('x')}</button></div>
+    ${r.feita ? `<p class="muted small" style="margin-top:0">Você já revisou este mês (${esc(String(r.feita.em).slice(0, 10).split('-').reverse().join('/'))}). Salvar de novo atualiza a nota.</p>` : ''}
+    <div class="wiz-dots">${passos.map((p, k) => `<i class="${k === 0 ? 'on' : ''}"></i>`).join('')}</div>
+    ${passos.map((p, k) => `<div class="wiz-p" data-p="${k}" ${k ? 'hidden' : ''}><h3>${k === 0 ? 'Como estão as metas?' : 'Passo ' + (k + 1) + ' de ' + passos.length}</h3>${p.html}</div>`).join('')}
+    <div class="row" style="justify-content:flex-end;margin-top:10px"><button type="button" class="btn" data-ant hidden>Voltar</button><button type="button" class="btn pri" data-prox>Próximo</button><button class="btn pri" type="submit" hidden>Salvar revisão</button></div></form>`;
+  document.body.appendChild(bg);
+  let p = 0;
+  const ir = n => {
+    p = n;
+    bg.querySelectorAll('.wiz-p').forEach(d => { d.hidden = Number(d.dataset.p) !== p; });
+    bg.querySelectorAll('.wiz-dots i').forEach((d, k) => d.classList.toggle('on', k <= p));
+    bg.querySelector('[data-ant]').hidden = p === 0;
+    bg.querySelector('[data-prox]').hidden = p === passos.length - 1;
+    bg.querySelector('[type=submit]').hidden = p !== passos.length - 1;
+    const f = bg.querySelector(`.wiz-p[data-p="${p}"] textarea, .wiz-p[data-p="${p}"] input:not([disabled])`);
+    if (f) f.focus();
+  };
+  bg.addEventListener('click', e => { if (e.target === bg || e.target.closest('[data-x]')) bg.remove(); });
+  bg.querySelector('[data-prox]').onclick = () => ir(p + 1);
+  bg.querySelector('[data-ant]').onclick = () => ir(p - 1);
+  bg.querySelector('form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const el = e.target.elements;
+    const metas = r.metas.filter(m => m.vinculo === 'manual').map(m => ({ ID: m.id, Atual: parseNum(el['m_' + m.id].value) }));
+    const respostas = {};
+    r.perguntas.forEach(([k]) => { respostas[k] = el['r_' + k].value; });
+    const b = bg.querySelector('[type=submit]'); b.classList.add('is-loading');
+    try { await run('metas.revisao.salvar', { comp: r.comp, metas, respostas }, 'Revisão salva em Notas'); bg.remove(); if (window.Lumi) Lumi.reagir('feliz'); render(); }
+    catch (err) { b.classList.remove('is-loading'); }
+  });
+}
+
+/* ═══════════════ SAÚDE: REMÉDIOS, CONSULTAS, SONO × TURNO ═══════════════ */
+function agoraHHMM() { const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+async function pintaSaudeExtras() {
+  const el = $('#saude-extras');
+  if (!el) return;
+  const s = await call('saude.extras', { agora: agoraHHMM().slice(0, 4) + '0' });
+  window._saude = s;
+  const so = s.sono;
+  el.innerHTML = `<div class="grid g2">
+    <div class="card"><div class="row between wrap"><h2>${ic('pill')} Remédios & consultas</h2><div class="row"><button class="btn sm" onclick="novaConsulta()">+ Consulta</button><button class="btn sm pri" onclick="novoRemedio()">+ Remédio</button></div></div>
+      ${s.doses.length ? `<h3>Hoje</h3><div class="doses">${s.doses.map(d => `<button class="dose ${d.tomada ? 'on' : d.atrasada ? 'late' : ''}" onclick="marcarDose('${d.id}')" aria-pressed="${d.tomada}"><b class="num">${d.hora}</b><span>${esc(d.nome)}</span>${d.dose ? `<small>${esc(d.dose)}</small>` : ''}${d.tomada ? ic('check', 'sm') : ''}</button>`).join('')}</div>` : ''}
+      ${s.remedios.length ? `<div class="list" style="margin-top:8px">${s.remedios.map(r => `<div class="item"><div class="grow"><span class="t">${esc(r.Titulo)}</span><div class="muted small">${esc(r.Detalhe || '')}${r.Hora ? ' · ' + esc(r.Hora) : ''}${r.Data ? ' · até ' + dBrY(r.Data) : ''}</div></div><button class="btn sm ghost" onclick="novoRemedio('${r.ID}')" aria-label="editar">${ic('edit')}</button><button class="btn sm ghost danger" onclick="excluirSaudeItem('${r.ID}')" aria-label="excluir">${ic('trash')}</button></div>`).join('')}</div>` : (!s.consultas.length ? '<div class="empty">Cadastre remédios com horários (ex.: 8, 20) — cada dose aparece aqui para marcar, no Início e no resumo da manhã.</div>' : '')}
+      ${s.consultas.length ? `<h3>Consultas</h3><div class="list">${s.consultas.map(c => `<div class="item"><div class="grow"><span class="t">${esc(c.Titulo)}</span><div class="muted small">${c.Data ? dBrY(c.Data) : 'sem data'}${c.Hora ? ' · ' + esc(c.Hora) : ''}${c.Detalhe ? ' · ' + esc(c.Detalhe) : ''}</div></div>
+        ${c.Data ? `<button class="btn sm ghost" onclick='eventoGoogle(${JSON.stringify({ titulo: c.Titulo, data: c.Data, hora: c.Hora, descricao: c.Detalhe }).replace(/'/g, '&#39;')})' title="Google Agenda" aria-label="pôr no Google Agenda">${ic('calendar')}</button>` : ''}<button class="btn sm ghost" onclick="feitoSaudeItem('${c.ID}')" title="aconteceu" aria-label="marcar como feita">${ic('check')}</button><button class="btn sm ghost danger" onclick="excluirSaudeItem('${c.ID}')" aria-label="excluir">${ic('trash')}</button></div>`).join('')}</div>` : ''}</div>
+    <div class="card"><h2>${ic('moon-star')} Sono × turno da noite</h2>
+      ${so.nNoite && so.nOutros ? `<div class="grid g2"><div class="kpi"><span class="lbl">Depois do turno da noite</span><div class="val sm">${numBr(so.mediaNoite, 1)} h</div><div class="note">${so.nNoite} registro(s)</div></div><div class="kpi"><span class="lbl">Outros dias</span><div class="val sm">${numBr(so.mediaOutros, 1)} h</div><div class="note">${so.nOutros} registro(s)</div></div></div><div id="g-sono"></div>` : ''}
+      <p class="small">${esc(so.leitura)}</p>${so.correlacao !== null ? `<p class="muted tiny">Correlação entre minutos noturnos trabalhados e horas de sono: ${numBr(so.correlacao, 2)}.</p>` : ''}</div></div>`;
+  if (so.pares.length > 2 && $('#g-sono')) {
+    chartBars($('#g-sono'), { x: so.pares.map(p => p.data), series: [{ nome: 'Depois da noite', cor: 'var(--s2)', y: so.pares.map(p => p.depoisDaNoite ? p.horas : 0) }, { nome: 'Outros dias', cor: 'var(--s1)', y: so.pares.map(p => p.depoisDaNoite ? 0 : p.horas) }], empilhar: true, fmtY: x => numBr(x, 1) + ' h', fmtX: dBr, altura: 150 });
+    $('#g-sono').insertAdjacentHTML('beforebegin', legenda([{ nome: 'depois do turno da noite', cor: 'var(--s2)', box: true }, { nome: 'outros dias', cor: 'var(--s1)', box: true }]));
+  }
+}
+async function marcarDose(id) { const r = await run('saude.dose', { id }); if (r.tomada && window.Lumi) Lumi.reagir('feliz'); pintaSaudeExtras(); }
+async function excluirSaudeItem(id) { if (!confirm('Excluir?')) return; await run('itens.excluir', { ID: id }, 'Excluído'); pintaSaudeExtras(); }
+async function feitoSaudeItem(id) { await run('itens.alternar', { ID: id }, 'Marcada como feita'); pintaSaudeExtras(); }
+function novoRemedio(id) {
+  const r = id ? window._saude.remedios.find(x => x.ID === id) : {};
+  form(id ? 'Editar remédio' : 'Novo remédio', [
+    { name: 'Titulo', label: 'Remédio', value: r.Titulo, ph: 'Ex.: Vitamina D' },
+    { name: 'Detalhe', label: 'Dose', value: r.Detalhe, ph: 'Ex.: 1 cápsula, 10 gotas' },
+    { name: 'Hora', label: 'Horários', value: r.Hora, ph: 'Ex.: 8, 14, 20:30', help: 'Separe por vírgula.' },
+    { name: 'Data', label: 'Até (opcional)', type: 'date', value: r.Data, help: 'Fim do tratamento. Em branco = uso contínuo.' }
+  ], async fd => { await run('itens.salvar', Object.assign({ ID: r.ID, Modulo: 'remedio' }, fd), 'Remédio salvo'); pintaSaudeExtras(); });
+}
+function novaConsulta() {
+  form('Nova consulta', [
+    { name: 'Titulo', label: 'Consulta / exame', ph: 'Ex.: Dentista, Exame de sangue' },
+    { name: 'Data', label: 'Dia', type: 'date' },
+    { name: 'Hora', label: 'Hora', type: 'time' },
+    { name: 'Detalhe', label: 'Local / médico' },
+    { name: 'google', label: 'Pôr também no Google Agenda (lembrete 1 h antes)', type: 'checkbox', value: !window.LifeLocal }
+  ], async fd => {
+    await run('itens.salvar', { Modulo: 'consulta', Titulo: fd.Titulo, Data: fd.Data, Hora: fd.Hora, Detalhe: fd.Detalhe }, 'Consulta salva');
+    if (fd.google && fd.Data) { try { await call('agenda.evento', { titulo: fd.Titulo, data: fd.Data, hora: fd.Hora, descricao: fd.Detalhe, lembreteMin: 60 }); toast('Também no Google Agenda'); } catch (e) { toast(e.message, true); } }
+    pintaSaudeExtras();
+  });
+}
+
+/* ═══════════════ AGENDA: EVENTO NO GOOGLE ═══════════════ */
+function eventoGoogle(pre) {
+  pre = pre || {};
+  form('Novo evento no Google Agenda', [
+    { name: 'titulo', label: 'Título', value: pre.titulo || '' },
+    { name: 'data', label: 'Dia', type: 'date', value: pre.data || hojeIso() },
+    { name: 'hora', label: 'Hora (vazio = dia inteiro)', type: 'time', value: pre.hora || '' },
+    { name: 'duracaoMin', label: 'Duração', type: 'select', value: 60, options: [[30, '30 min'], [60, '1 h'], [90, '1 h 30'], [120, '2 h'], [240, '4 h']] },
+    { name: 'lembreteMin', label: 'Lembrete', type: 'select', value: 30, options: [[0, 'sem lembrete'], [10, '10 min antes'], [30, '30 min antes'], [60, '1 h antes'], [1440, '1 dia antes']] },
+    { name: 'descricao', label: 'Descrição', type: 'textarea', rows: 3, value: pre.descricao || '' }
+  ], async fd => { await run('agenda.evento', fd, 'Evento criado no Google Agenda'); if (S.view === 'agenda') render(); });
+}
+
+/* ═══════════════ DOCUMENTOS: ANEXO NO DRIVE ═══════════════ */
+async function anexarDoc(id) {
+  const f = await escolherArquivo('.pdf,.jpg,.jpeg,.png,.heic,.webp,.doc,.docx');
+  if (!f) return;
+  if (f.size > 10 * 1024 * 1024) { toast('Arquivo maior que 10 MB.', true); return; }
+  toast('Enviando ' + f.name + '…');
+  const b64 = await lerBase64Arquivo(f);
+  await run('docs.anexar', { ID: id, nome: f.name, mime: f.type, base64: b64 }, 'Anexado no seu Drive');
+  render();
+}
+
+/* ═══════════════ COMPRAS: HISTÓRICO DE PREÇOS ═══════════════ */
+const chavePreco = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/\b\d+([.,]\d+)?\s*(kg|g|gr|mg|ml|l|lt|un|und|unid|pct|cx|dz)\b/g, ' ').replace(/\b(\d+x|x\d+)\b/g, ' ').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+function precoTendencia(p) {
+  if (!p) return '';
+  const v = p.variacaoPct;
+  return `<span class="tiny muted" title="${p.n} registro(s) · mín ${brl(p.minimo)} · máx ${brl(p.maximo)}">última ${brl(p.ultimo)}${v !== null && Math.abs(v) >= 0.5 ? ` <b class="${v > 0 ? 'neg' : 'pos'}">${v > 0 ? '▲' : '▼'} ${numBr(Math.abs(v), 0)}%</b>` : ''}</span>`;
+}
+function cardPrecos(precos) {
+  const ks = Object.keys(precos).sort((a, b) => precos[b].n - precos[a].n || (precos[a].item < precos[b].item ? -1 : 1));
+  if (!ks.length) return '';
+  return `<div class="card"><div class="row between"><h2>${ic('history')} Histórico de preços</h2><span class="muted small">guardado quando você marca um item com preço</span></div>
+    <table class="small"><thead><tr><th>Item</th><th class="r">Último</th><th class="r hide-m">Mín.</th><th class="r hide-m">Máx.</th><th class="r">Variação</th><th></th></tr></thead><tbody>
+    ${ks.slice(0, 40).map(k => { const p = precos[k]; return `<tr class="click" onclick="graficoPreco('${esc(k)}')"><td>${esc(p.item)} <span class="muted tiny">${p.n}×</span></td><td class="r num">${brl(p.ultimo)}</td><td class="r num hide-m">${brl(p.minimo)}</td><td class="r num hide-m">${brl(p.maximo)}</td><td class="r num ${p.variacaoPct > 0 ? 'neg' : p.variacaoPct < 0 ? 'pos' : ''}">${p.variacaoPct === null ? '—' : pct(p.variacaoPct, 0)}</td><td class="r">${p.n > 1 ? ic('chart', 'sm') : ''}</td></tr>`; }).join('')}</tbody></table></div>`;
+}
+function graficoPreco(k) {
+  const p = (window._precos || {})[k];
+  if (!p) return;
+  const bg = form('Preço: ' + p.item, [{ html: `<div id="g-preco"></div><table class="small" style="margin-top:8px">${p.serie.slice().reverse().map(s => `<tr><td>${dBrY(s.data)}</td><td class="muted">${esc(s.local)}</td><td class="r num">${brl(s.preco)}</td></tr>`).join('')}</table>` }], async () => {}, '', { okLabel: 'Fechar' });
+  if (p.serie.length > 1) chartLine(bg.querySelector('#g-preco'), { x: p.serie.map(s => s.data), series: [{ nome: p.item, cor: 'var(--s1)', y: p.serie.map(s => s.preco), area: true }], fmtY: v => brl(v), fmtX: dBr, tooltipX: dBrY, altura: 170 });
+  else bg.querySelector('#g-preco').innerHTML = '<p class="muted small">Um registro só — o gráfico aparece a partir do segundo.</p>';
+}
+
+/* ═══════════════ TAREFAS: SUBTAREFAS ═══════════════ */
+function novaSubtarefa(pai) {
+  form('Nova subtarefa', [{ name: 'Titulo', label: 'Subtarefa' }, { name: 'Data', label: 'Data (opcional)', type: 'date' }],
+    async fd => { await run('itens.salvar', { Modulo: 'tarefas', Titulo: fd.Titulo, Data: fd.Data, Pai: pai }, 'Subtarefa criada'); vItens('tarefas'); });
+}
+
+/* ═══════════════ ASSISTENTE: RESUMO MATINAL E TELEGRAM ═══════════════ */
+async function pintaAssistenteExtras() {
+  const el = $('#ass-extras');
+  if (!el) return;
+  const [m, t] = await Promise.all([call('matinal.status').catch(() => ({ disponivel: false })), call('telegram.status').catch(() => ({ disponivel: false }))]);
+  el.innerHTML = `<div class="card"><div class="row between wrap"><h2>${ic('sun')} Resumo da manhã</h2><button class="btn sm" onclick="verResumoMatinal()">${ic('book')}Ver o de hoje</button></div>
+      <p class="muted small" style="margin-top:0">Saldo, contas que vencem, agenda, remédios, tarefas e alertas — num e-mail (e/ou no Telegram) toda manhã.</p>
+      ${m.disponivel ? `<form class="row wrap" onsubmit="event.preventDefault();salvarMatinal(this)"><label class="row small"><input type="checkbox" name="on" ${m.instalada ? 'checked' : ''} style="width:auto"> ligado</label>
+        <select name="hora" class="inp" style="width:auto">${[5, 6, 7, 8, 9, 10].map(h => `<option value="${h}" ${h === m.hora ? 'selected' : ''}>às ${h}h</option>`).join('')}</select>
+        <label class="row small"><input type="checkbox" name="email" ${m.email ? 'checked' : ''} style="width:auto"> e-mail</label><label class="row small"><input type="checkbox" name="tg" ${m.telegram ? 'checked' : ''} style="width:auto"> Telegram</label><button class="btn sm pri">Salvar</button></form>
+        ${m.ultima ? `<div class="tiny muted">último envio ${esc(m.ultima)}</div>` : ''}` : '<p class="muted tiny">O envio automático liga no app publicado.</p>'}</div>
+    <div class="card"><div class="row between wrap"><h2>${ic('send')} Telegram</h2>${t.vinculado ? '<span class="chip ok">vinculado</span>' : t.configurado ? '<span class="chip aviso">falta vincular</span>' : ''}</div>
+      ${!t.disponivel ? '<p class="muted small">O bot liga no app publicado: crie um bot no @BotFather, cole o token aqui e mande /start com o código. Depois é só conversar com ele — lançamentos, /resumo, /saldo, /contas.</p>'
+        : !t.configurado ? `<ol class="small" style="padding-left:18px;margin-top:0"><li>No Telegram, fale com <b>@BotFather</b> → /newbot → escolha um nome.</li><li>Cole aqui o token que ele mandar.</li></ol>
+          <form class="row" onsubmit="event.preventDefault();configTelegram({token:this.tk.value})"><input name="tk" class="inp grow" placeholder="123456:ABC-…" autocomplete="off"><button class="btn sm pri">Conectar</button></form>`
+        : `<div class="small">Bot: <b>@${esc(t.bot)}</b> · busca mensagens a cada ${t.intervalo} min ${t.ativo ? '' : '<span class="chip alerta">parado</span>'}</div>
+          ${t.vinculado ? '' : `<p class="small">Abra o bot e mande: <code class="big-code">/start ${esc(t.codigo)}</code></p>`}
+          <div class="row wrap" style="margin-top:8px"><select class="inp" style="width:auto" onchange="configTelegram({intervalo:this.value})">${[1, 5, 10, 15, 30].map(n => `<option value="${n}" ${n === t.intervalo ? 'selected' : ''}>a cada ${n} min</option>`).join('')}</select>
+          ${t.vinculado ? `<button class="btn sm" onclick="testarTelegram()">Testar</button><button class="btn sm ghost" onclick="configTelegram({desvincular:true})">Desvincular</button>` : ''}<button class="btn sm ghost danger" onclick="configTelegram({desligar:true})">Desligar</button></div>
+          <p class="muted tiny">Só o chat vinculado é atendido. O token fica nas propriedades do script, nunca na planilha.</p>`}</div>`;
+}
+async function verResumoMatinal() {
+  const r = await run('assistente.matinal');
+  form(r.assunto, [{ html: `<div class="resumo-dia">${r.blocos.map(b => `<h3>${esc(b.titulo)}</h3>${b.linhas.map(l => `<div>${esc(l)}</div>`).join('')}`).join('') || '<p class="muted">Nada para hoje.</p>'}</div>` }], async () => {}, '', { okLabel: 'Fechar' });
+}
+async function salvarMatinal(f) {
+  const el = f.elements;
+  await run('matinal.instalar', el.on.checked ? { hora: el.hora.value, email: el.email.checked, telegram: el.tg.checked } : { desligar: true }, el.on.checked ? 'Resumo da manhã ligado' : 'Desligado');
+  pintaAssistenteExtras();
+}
+async function configTelegram(p) { await run('telegram.config', p, p.desligar ? 'Bot desligado' : 'Telegram atualizado'); pintaAssistenteExtras(); }
+async function testarTelegram() { await run('telegram.testar', {}, 'Mensagem enviada'); }
+</script>

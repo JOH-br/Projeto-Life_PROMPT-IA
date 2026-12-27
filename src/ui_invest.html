@@ -1,0 +1,465 @@
+<script>
+/* ═══════════════ INVESTIMENTOS ═══════════════ */
+let CART = null;
+S.invVer = 'valor';
+const TIPOS_MOV = { compra: 'Compra', venda: 'Venda', provento: 'Provento / dividendo', aporte: 'Aplicação', resgate: 'Resgate' };
+
+VIEWS.investimentos = async function () {
+  $('#main').innerHTML = `${demoBanner()}<div class="row between wrap" style="margin-bottom:14px"><div><h1>Investimentos</h1><div class="muted small">Cotações do Yahoo Finance e CoinGecko; CDI, Selic e IPCA do Banco Central.</div></div>
+    <div class="row wrap"><button class="btn" onclick="go('mercado')">${ic('search')}Pesquisar ativo</button><button class="btn" onclick="importarNota()">${ic('receipt')}Nota de corretagem</button><button class="btn pri" onclick="novoMovimento()">+ Lançar investimento</button></div></div>
+    <div id="inv"><div class="loading">Buscando cotações…</div></div>`;
+  CART = await call('inv.carteira', {});
+  const c = CART, r = c.resumo, h = c.historico;
+  if (!c.posicoes.length) {
+    $('#inv').innerHTML = `<div class="card" style="text-align:center;padding:36px 16px"><div class="mod-ic" style="width:64px;height:64px;margin:0 auto 10px;border-radius:20px">${ic('trending-up', 'lg')}</div><h2>Monte a sua carteira</h2>
+      <p class="muted" style="max-width:560px;margin:0 auto 14px">Lance o que você já tem — ações, FIIs, ETFs, cripto, CDB, Tesouro, poupança. Pode colocar a data em que investiu (mesmo meses atrás): o app busca a cotação daquele dia e mostra quanto mudou desde então, comparando com o CDI e o Ibovespa. Uma vez por dia ele tira uma foto da carteira sozinho.</p>
+      <button class="btn pri" onclick="novoMovimento()">+ Primeiro investimento</button></div>${rotinaCard()}`;
+    carregaRotina();
+    return;
+  }
+  const alocCores = ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--s4)'];
+  const aloc = r.alocacao.slice(0, 4).map((a, i) => Object.assign({ cor: alocCores[i] }, a));
+  const outras = r.alocacao.slice(4).reduce((s, a) => s + a.valor, 0);
+  if (outras > 0) aloc.push({ classe: 'Outras', valor: outras, pct: outras / r.total * 100, cor: 'var(--axis)' });
+  $('#inv').innerHTML = `
+    ${c.erros.length ? `<div class="demo"><span>${ic('alert')} ${esc(c.erros.join(' · '))}</span></div>` : ''}
+    <div class="grid g4">
+      <div class="card kpi"><span class="lbl">Patrimônio investido</span><div class="val">${brl(r.total)}</div><div class="note">custo ${brl(r.custo)}${r.proventos ? ' · proventos ' + brl(r.proventos) : ''}</div></div>
+      <div class="card kpi"><span class="lbl">Resultado</span><div class="val ${cls(r.resultado)}">${r.resultado >= 0 ? '+' : ''}${brl(r.resultado)}</div><div class="note">${pct(r.resultadoPct)} sobre o custo${r.realizado ? ' · realizado ' + brl(r.realizado) : ''}</div></div>
+      <div class="card kpi"><span class="lbl">Rentabilidade por cota × CDI</span><div class="val ${h ? cls(h.rentabilidadePct - h.cdiPct) : ''}">${h ? pct(h.rentabilidadePct) : '—'}</div><div class="note">${h ? `CDI ${pct(h.cdiPct)} desde ${dBrY(h.inicio)} · em reais: ${h.valor >= h.seCdi ? '<span class="pos">' + brl(h.valor - h.seCdi) + ' a mais</span>' : '<span class="neg">' + brl(h.seCdi - h.valor) + ' a menos</span>'} que no CDI` : ''}</div></div>
+      <div class="card kpi"><span class="lbl">Hoje</span><div class="val ${cls(r.variacaoDia)}">${r.variacaoDia >= 0 ? '+' : ''}${brl(r.variacaoDia)}</div><div class="note">${pct(r.variacaoDiaPct, 2)} na última cotação</div></div>
+    </div>
+    <div class="grid g2" style="grid-template-columns:minmax(0,2fr) minmax(0,1fr)">
+      <div class="card"><div class="row between wrap"><h2>Evolução desde o primeiro investimento</h2>
+        <div class="tabs" style="margin:0;padding:2px"><button class="${S.invVer === 'valor' ? 'on' : ''}" onclick="S.invVer='valor';pintaHistInv()">R$</button><button class="${S.invVer === 'indice' ? 'on' : ''}" onclick="S.invVer='indice';pintaHistInv()">Rentabilidade</button></div></div>
+        <div id="leg-inv"></div><div id="g-inv"></div><div id="tab-inv"></div>
+        ${h ? `<p class="muted small" style="margin:6px 0 0">Com os mesmos aportes nas mesmas datas: no CDI você teria <b>${brl(h.seCdi)}</b>${h.seIbov ? `; no Ibovespa, <b>${brl(h.seIbov)}</b>` : ''}. Você tem <b>${brl(h.valor)}</b>.</p>` : ''}</div>
+      <div class="card"><h2>Alocação</h2>
+        <div class="seg" style="height:18px" role="img" aria-label="Alocação por classe">${aloc.map(a => `<i style="width:${a.pct}%;background:${a.cor}" title="${esc(a.classe)} ${numBr(a.pct, 1)}%"></i>`).join('')}</div>
+        <table class="small">${aloc.map(a => `<tr><td><span class="legend" style="margin:0"><span><i class="box" style="background:${a.cor}"></i>${esc(a.classe)}</span></span></td><td class="r num">${brl(a.valor)}</td><td class="r num muted">${numBr(a.pct, 1)}%</td></tr>`).join('')}</table>
+        ${r.melhor && r.pior && r.melhor !== r.pior ? `<h3>Destaques</h3><div class="small">${ic('trophy', 'sm')} ${esc(r.melhor.ativo.Ticker)} <span class="pos">${pct(r.melhor.variacaoDesdeInicioPct)}</span></div><div class="small">${ic('trending-down', 'sm')} ${esc(r.pior.ativo.Ticker)} <span class="${cls(r.pior.variacaoDesdeInicioPct)}">${pct(r.pior.variacaoDesdeInicioPct)}</span></div>` : ''}
+        ${c.alertas.length ? `<h3>Alertas</h3>${c.alertas.slice(0, 4).map(a => `<div class="small">${NIVEL_IC[a.Nivel] || '•'} ${esc(a.Titulo)}</div>`).join('')}` : ''}</div>
+    </div>
+    <div class="card"><div class="row between"><h2>Posições</h2><span class="muted small">toque para ver lançamentos</span></div>
+      <div class="scroll"><table class="small"><thead><tr><th>Ativo</th><th class="hide-m">Classe</th><th class="r hide-m">Qtd.</th><th class="r hide-m">Preço médio</th><th class="r">Cotação</th><th class="r">Valor</th><th class="r">Resultado</th><th class="r hide-m">Desde a 1ª compra</th><th class="r hide-m">Dia</th></tr></thead><tbody>
+      ${c.posicoes.filter(p => p.valor || p.custo).map(p => `<tr class="item click" style="display:table-row" onclick="detalhePosicao('${p.ativo.ID}')">
+        <td><b>${esc(p.ativo.Ticker)}</b><div class="tiny muted">${esc((p.ativo.Nome && p.ativo.Nome !== p.ativo.Ticker ? p.ativo.Nome : '') || p.descricaoTaxa || '')}</div></td>
+        <td class="hide-m">${esc(p.nomeClasse)}</td>
+        <td class="r num hide-m">${p.quantidade === null || p.quantidade === undefined ? '—' : numBr(p.quantidade, p.quantidade % 1 ? (p.classe === 'cripto' ? 6 : 2) : 0)}</td>
+        <td class="r num hide-m">${p.precoMedio ? preco(p.precoMedio, p.moeda) : '—'}</td>
+        <td class="r num">${p.preco ? preco(p.preco, p.moeda) : (p.descricaoTaxa ? esc(p.descricaoTaxa) : '—')}${p.semCotacao ? ' ' + ic('alert', 'sm') : ''}</td>
+        <td class="r num"><b>${brl(p.valor)}</b>${p.irEstimado ? `<div class="tiny muted">líq. ${brl(p.liquido)}</div>` : ''}</td>
+        <td class="r num ${cls(p.resultado)}">${p.resultado >= 0 ? '+' : ''}${brl(p.resultado)}<div class="tiny">${pct(p.resultadoPct)}</div></td>
+        <td class="r num hide-m ${cls(p.variacaoDesdeInicioPct)}">${pct(p.variacaoDesdeInicioPct)}<div class="tiny muted">${dBrY(p.primeiraData)}</div></td>
+        <td class="r num hide-m ${cls(p.variacaoDiaPct)}">${p.variacaoDiaPct === null || p.variacaoDiaPct === undefined ? '—' : pct(p.variacaoDiaPct, 2)}</td></tr>`).join('')}
+      </tbody></table></div>
+      ${r.proventos && c.posicoes.some(p => p.proventosEstimados) ? '<p class="muted tiny">Proventos estimados pelos dividendos do Yahoo × quantidade na data; lance o valor real como “Provento” para substituir.</p>' : ''}</div>
+    <div class="grid g2">
+      <div class="card"><h2>Fotos diárias da carteira</h2>
+        ${c.snapshots.length > 1 ? '<div id="g-snap"></div>' : '<p class="muted small">A cada dia o app guarda uma foto (patrimônio, resultado, CDI). Com a rotina diária ligada isso acontece sozinho às 19h.</p>'}
+        ${c.snapshots.length ? tabelaDados(['Data', 'Patrimônio', 'Resultado', 'Rentab.', 'CDI'], c.snapshots.slice().reverse().map(s => [dBrY(s.Data), brl(s.Total), brl(s.Resultado), pct(s.RentabilidadePct), pct(s.CdiPct)])) : ''}</div>
+      ${rotinaCard()}
+    </div>
+    <div id="inv-extras"></div>`;
+  pintaHistInv();
+  pintaInvExtras();
+  if (c.snapshots.length > 1) chartLine($('#g-snap'), { x: c.snapshots.map(s => s.Data), series: [{ nome: 'Patrimônio', cor: 'var(--s1)', y: c.snapshots.map(s => s.Total) }], fmtY: brlCurto, fmtX: dBr, altura: 150 });
+  carregaRotina();
+};
+
+function pintaHistInv() {
+  const h = CART && CART.historico;
+  const el = $('#g-inv');
+  if (!el) return;
+  document.querySelectorAll('#inv .tabs button').forEach((b, i) => b.classList.toggle('on', (i === 0) === (S.invVer === 'valor')));
+  if (!h || h.pontos.length < 2) { el.innerHTML = '<div class="empty">O gráfico aparece a partir do segundo dia.</div>'; return; }
+  const p = h.pontos;
+  const tooltipX = d => dBrY(d);
+  if (S.invVer === 'valor') {
+    const series = [
+      { nome: 'Sua carteira', cor: 'var(--s1)', y: p.map(x => x.valor), largura: 2.5 },
+      { nome: 'Se fosse CDI', cor: 'var(--s3)', y: p.map(x => x.cdi) },
+      { nome: 'Se fosse Ibovespa', cor: 'var(--s2)', y: p.map(x => x.ibov || null) },
+      { nome: 'Total aportado', cor: 'var(--axis)', y: p.map(x => x.aportes), dash: true }
+    ].filter(s => s.y.some(v => v));
+    $('#leg-inv').innerHTML = legenda(series.map(s => ({ nome: s.nome, cor: s.cor, dash: s.dash })));
+    chartLine(el, { x: p.map(x => x.data), series, fmtY: brlCurto, fmtX: dBr, tooltipX, altura: 230, aria: 'Patrimônio comparado ao CDI e ao Ibovespa com os mesmos aportes' });
+    $('#tab-inv').innerHTML = tabelaDados(['Data', 'Carteira', 'CDI', 'Ibovespa', 'Aportado'], p.filter((x, i) => i % Math.ceil(p.length / 40) === 0 || i === p.length - 1).map(x => [dBrY(x.data), brl(x.valor), brl(x.cdi), x.ibov ? brl(x.ibov) : '—', brl(x.aportes)]));
+  } else {
+    const series = [
+      { nome: 'Sua carteira', cor: 'var(--s1)', y: p.map(x => x.indice - 100), largura: 2.5 },
+      { nome: 'CDI', cor: 'var(--s3)', y: p.map(x => x.indiceCdi - 100) }
+    ];
+    $('#leg-inv').innerHTML = legenda(series);
+    chartLine(el, { x: p.map(x => x.data), series, fmtY: v => pct(v), fmtX: dBr, tooltipX, altura: 230, refY: [{ v: 0 }], aria: 'Rentabilidade acumulada (por cota) contra o CDI' });
+    $('#tab-inv').innerHTML = '<p class="muted tiny" style="margin:6px 0 0">Rentabilidade por cota (TWR): aportes e resgates não distorcem o resultado.</p>';
+  }
+}
+
+function detalhePosicao(id) {
+  const p = CART.posicoes.find(x => x.ativo.ID === id);
+  if (!p) return;
+  const a = p.ativo;
+  const mercado = CART.classes[a.Classe] && CART.classes[a.Classe].mercado;
+  const bg = modal(a.Ticker + (a.Nome && a.Nome !== a.Ticker ? ' — ' + a.Nome : ''), `
+    <p class="muted" style="margin-top:0">${esc(p.nomeClasse)}${p.descricaoTaxa ? ' · ' + esc(p.descricaoTaxa) : ''}${a.Vencimento ? ' · vence ' + dBrY(a.Vencimento) : ''}${a.Corretora ? ' · ' + esc(a.Corretora) : ''}</p>
+    <div class="grid g3"><div class="kpi"><span class="lbl">Valor</span><div class="val sm">${brl(p.valor)}</div></div><div class="kpi"><span class="lbl">Resultado</span><div class="val sm ${cls(p.resultado)}">${brl(p.resultado)}</div><div class="note">${pct(p.resultadoPct)}</div></div><div class="kpi"><span class="lbl">${p.irEstimado ? 'IR estimado no resgate' : 'Proventos'}</span><div class="val sm">${brl(p.irEstimado || p.proventos)}</div></div></div>
+    <h3>Lançamentos</h3>
+    <table class="small">${p.movimentosLista.map(m => `<tr><td>${dBrY(m.Data)}</td><td>${TIPOS_MOV[m.Tipo] || m.Tipo}</td><td class="r num">${m.Quantidade ? numBr(m.Quantidade, m.Quantidade % 1 ? 6 : 0) + ' × ' + preco(m.Preco, p.moeda) : ''}</td><td class="r num">${brl(m.Valor)}</td><td class="r"><button class="btn sm ghost danger" data-del="${m.ID}" aria-label="excluir lançamento">${ic('x')}</button></td></tr>`).join('')}</table>
+    <div class="row wrap" style="justify-content:space-between;margin-top:16px"><button class="btn danger" data-excluir>Excluir ativo</button>
+      <div class="row wrap">${mercado ? '<button class="btn" data-analisar>Analisar</button>' : ''}<button class="btn" data-editar>Editar</button><button class="btn pri" data-mov>+ Lançamento</button></div></div>`, true);
+  bg.addEventListener('click', async e => {
+    const t = e.target.closest('button') || e.target;
+    if (t.dataset.del) { if (confirm('Excluir este lançamento?')) { await run('inv.mov.excluir', { ID: t.dataset.del }, 'Excluído'); bg.remove(); render(); } }
+    else if (t.hasAttribute('data-excluir')) { if (confirm('Excluir ' + a.Ticker + ' e todos os lançamentos?')) { await run('inv.ativo.excluir', { ID: a.ID }, 'Ativo excluído'); bg.remove(); render(); } }
+    else if (t.hasAttribute('data-analisar')) { bg.remove(); abrirAnalise(a.Ticker); }
+    else if (t.hasAttribute('data-editar')) { bg.remove(); editarAtivo(a); }
+    else if (t.hasAttribute('data-mov')) { bg.remove(); novoMovimento({ AtivoID: a.ID, Ticker: a.Ticker, Classe: a.Classe }); }
+  });
+}
+
+function editarAtivo(a) {
+  const classes = Object.keys(CART.classes).map(k => [k, CART.classes[k].nome]);
+  form('Editar ' + a.Ticker, [
+    { name: 'Ticker', label: 'Ticker / nome', value: a.Ticker },
+    { name: 'Nome', label: 'Descrição', value: a.Nome },
+    { name: 'Classe', label: 'Classe', type: 'select', value: a.Classe, options: classes },
+    { name: 'Indexador', label: 'Indexador (renda fixa)', type: 'select', value: a.Indexador, options: [['', '—']].concat(Object.keys(CART.indexadores).map(k => [k, CART.indexadores[k]])) },
+    { name: 'Taxa', label: 'Taxa (ex.: 110 para 110% do CDI; 6,5 para IPCA + 6,5%)', type: 'dec', value: a.Taxa || '' },
+    { name: 'Vencimento', label: 'Vencimento', type: 'date', value: a.Vencimento },
+    { name: 'Isento', label: 'Isento de IR (LCI, LCA, CRI, CRA, debênture incentivada)', type: 'checkbox', value: a.Isento },
+    { name: 'Corretora', label: 'Corretora / banco', value: a.Corretora }
+  ], async fd => { await run('inv.ativo.salvar', Object.assign({ ID: a.ID, Moeda: a.Moeda }, fd), 'Salvo'); render(); });
+}
+
+/** Formulário de lançamento: muda os campos conforme é ativo de bolsa/cripto ou renda fixa. */
+function novoMovimento(pre) {
+  pre = pre || {};
+  const classes = CART ? CART.classes : null;
+  const ativos = CART ? CART.ativos.map(a => a.Ticker) : [];
+  const bg = form(pre.AtivoID ? 'Lançamento em ' + pre.Ticker : 'Lançar investimento', [
+    { name: 'Ticker', label: 'Ativo', value: pre.Ticker || '', ph: 'PETR4, IVVB11, BTC, AAPL… ou “CDB Banco X”', list: ativos.concat(['BTC', 'ETH', 'IVVB11', 'BOVA11', 'Tesouro Selic 2029']), show: !pre.AtivoID },
+    { name: 'Classe', label: 'Tipo de investimento', type: 'select', value: pre.Classe || 'auto', options: [['auto', 'Descobrir pelo ticker (bolsa / cripto)']].concat(classes ? Object.keys(classes).map(k => [k, classes[k].nome]) : [['acao', 'Ações'], ['rendafixa', 'Renda fixa']]), show: !pre.AtivoID },
+    { name: 'Tipo', label: 'Operação', type: 'select', value: 'compra', options: Object.keys(TIPOS_MOV).map(k => [k, TIPOS_MOV[k]]) },
+    { name: 'Data', label: 'Data (pode ser no passado)', type: 'date', value: hojeIso() },
+    { name: 'Quantidade', label: 'Quantidade', type: 'dec', ph: 'ex.: 100 (ou deixe vazio e informe o valor)' },
+    { name: 'Preco', label: 'Preço unitário', type: 'money', ph: 'vazio = fechamento do dia', help: 'Sem preço, o app usa a cotação de fechamento da data.' },
+    { name: 'Valor', label: 'Valor investido (R$)', type: 'money', help: 'Para renda fixa e cripto “por valor” (ex.: investi R$ 500 em BTC).' },
+    { name: 'Taxas', label: 'Corretagem / taxas', type: 'money' },
+    { name: 'Indexador', label: 'Rende', type: 'select', value: 'CDI', options: Object.entries(CART ? CART.indexadores : { CDI: '% do CDI' }) },
+    { name: 'Taxa', label: 'Taxa', type: 'dec', ph: '110 = 110% do CDI · 6,5 = IPCA + 6,5%' },
+    { name: 'Vencimento', label: 'Vencimento', type: 'date' },
+    { name: 'Isento', label: 'Isento de IR (LCI/LCA…)', type: 'checkbox' }
+  ], async fd => {
+    const p = Object.assign({}, fd, { AtivoID: pre.AtivoID });
+    if (p.Classe === 'auto') delete p.Classe;
+    await run('inv.mov.salvar', p, 'Lançado');
+    render();
+  });
+  const sel = n => bg.querySelector(`[name=${n}]`);
+  const show = (n, on) => { const el = bg.querySelector(`[data-f=${n}]`); if (el) el.style.display = on ? '' : 'none'; };
+  const upd = () => {
+    const cl = pre.AtivoID ? pre.Classe : sel('Classe').value;
+    const rf = ['rendafixa', 'tesouro', 'poupanca', 'outro'].indexOf(cl) >= 0;
+    const tipo = sel('Tipo').value;
+    show('Quantidade', !rf && tipo !== 'provento');
+    show('Preco', !rf && tipo !== 'provento');
+    show('Taxas', !rf && tipo !== 'provento');
+    show('Valor', rf || tipo === 'provento' || tipo === 'compra');
+    ['Indexador', 'Taxa', 'Vencimento', 'Isento'].forEach(n => show(n, rf && !pre.AtivoID));
+    const opts = rf ? ['aporte', 'resgate'] : ['compra', 'venda', 'provento'];
+    [...sel('Tipo').options].forEach(o => { o.hidden = opts.indexOf(o.value) < 0; });
+    if (opts.indexOf(tipo) < 0) { sel('Tipo').value = opts[0]; upd(); }
+  };
+  if (sel('Classe')) sel('Classe').addEventListener('change', upd);
+  sel('Tipo').addEventListener('change', upd);
+  upd();
+}
+
+/* ── rotina diária ── */
+function rotinaCard() {
+  return `<div class="card" id="rotina"><h2>${ic('alarm')} Rotina diária</h2><div class="muted small">Carregando…</div></div>`;
+}
+async function carregaRotina() {
+  const el = $('#rotina');
+  if (!el) return;
+  let st;
+  try { st = await call('rotina.status'); } catch (e) { st = { disponivel: false }; }
+  const u = st.ultima;
+  el.innerHTML = `<h2>${ic('alarm')} Rotina diária</h2>
+    <p class="muted small" style="margin-top:0">Uma vez por dia o app: gera as contas fixas do mês, atualiza as cotações e tira a foto da carteira, recalcula o score da watchlist e cria alertas (sinal crítico, boa hora, preço-alvo, documento vencendo). Opcional: resumo por e-mail.</p>
+    ${st.disponivel ? `<div class="row wrap"><span class="chip ${st.instalada ? 'ok' : ''}">${st.instalada ? 'ligada · ' + st.hora + 'h' + (st.email ? ' · com e-mail' : '') : 'desligada'}</span>
+        <button class="btn sm pri" onclick="instalarRotina()">${st.instalada ? 'Alterar' : 'Ligar'}</button>${st.instalada ? '<button class="btn sm" onclick="desligarRotina()">Desligar</button>' : ''}<button class="btn sm" onclick="rodarRotina()">Rodar agora</button></div>`
+      : `<div class="row wrap"><span class="chip">só no app publicado</span><button class="btn sm" onclick="rodarRotina()">Rodar agora (teste)</button></div>`}
+    ${u ? `<p class="small" style="margin-bottom:0">Última execução: <b>${esc(String(u.data).slice(0, 16).replace('T', ' '))}</b>${u.carteira && u.carteira.total !== undefined ? ' · carteira ' + brl(u.carteira.total) : ''}${u.mercado ? ' · ' + u.mercado.length + ' ativo(s) revisado(s)' : ''}</p>` : ''}`;
+}
+function instalarRotina() {
+  form('Rotina diária', [
+    { name: 'hora', label: 'Horário (0–23, horário de Brasília)', type: 'number', value: 19, help: 'Depois do fechamento da B3 (18h).' },
+    { name: 'email', label: 'Mandar um resumo por e-mail para mim', type: 'checkbox', value: false }
+  ], async fd => { await run('rotina.instalar', fd, 'Rotina ligada'); carregaRotina(); }, '', { okLabel: 'Ligar' });
+}
+async function desligarRotina() { await run('rotina.instalar', { desligar: true }, 'Rotina desligada'); carregaRotina(); }
+async function rodarRotina() {
+  toast('Rodando… pode levar alguns segundos');
+  const r = await run('rotina.executar');
+  toast('Rotina concluída: ' + (r.mercado ? r.mercado.length + ' ativo(s) revisado(s)' : 'ok'));
+  render();
+}
+
+/* ═══════════════ MERCADO ═══════════════ */
+S.mktTab = 'panorama';
+let ANA = null;
+
+VIEWS.mercado = async function () {
+  const tab = S.mktTab;
+  $('#main').innerHTML = `${demoBanner()}<div class="row between wrap" style="margin-bottom:10px"><div><h1>Mercado & análise</h1><div class="muted small">Pesquise qualquer ação (B3 ou EUA), FII, ETF, índice ou cripto.</div></div></div>
+    <form class="cmdbar" onsubmit="buscarAtivo(event)"><input name="q" placeholder="Ticker ou nome: PETR4, Itaú, BTC, AAPL, IVVB11, Ibovespa…" value="${esc(tab === 'analise' && S.ticker ? S.ticker : '')}" autocomplete="off"><button class="btn pri">Analisar</button></form>
+    <div id="busca"></div>
+    ${tabs([['panorama', 'Panorama & watchlist'], ['analise', S.ticker ? 'Análise · ' + S.ticker : 'Análise'], ['comparar', 'Comparar dois', 'swap'], ['alertas', 'Alertas'], ['ajustes', 'Acontecimentos & pesos']], tab, 'mktTab')}
+    <div id="mkt"><div class="loading">Carregando…</div></div>`;
+  if (tab === 'analise') return vAnalise();
+  if (tab === 'alertas') return vAlertas();
+  if (tab === 'comparar') return vComparar();
+  if (tab === 'ajustes') return vAjustes();
+  return vPanorama();
+};
+
+async function buscarAtivo(e) {
+  e.preventDefault();
+  const q = e.target.elements.q.value.trim();
+  if (!q) return;
+  // ticker com cara de ticker vai direto para a análise
+  // ticker da B3 (PETR4, IVVB11), ticker digitado em maiúsculas (AAPL, BTC) ou índice (^BVSP) vai direto; nome (itau, vale) vira busca
+  if (/^[A-Za-z]{4}\d{1,2}$/.test(q) || /^[A-Z][A-Z0-9.\-]{0,9}$/.test(q) || /^\^/.test(q)) { abrirAnalise(q.toUpperCase()); return; }
+  $('#busca').innerHTML = '<div class="card"><div class="muted small">Procurando…</div></div>';
+  const r = await run('mkt.buscar', { q });
+  $('#busca').innerHTML = `<div class="card" style="margin-bottom:14px"><div class="row between"><h2>Resultados para “${esc(q)}”</h2><button class="btn ghost sm" onclick="$('#busca').innerHTML=''">${ic('x')}</button></div>
+    <div class="list">${r.resultados.length ? r.resultados.map(x => `<div class="item click" onclick="abrirAnalise('${esc(x.ticker)}')"><div class="grow"><span class="t">${esc(x.ticker)}</span><div class="muted small">${esc(x.nome)}${x.bolsa ? ' · ' + esc(x.bolsa) : ''}${x.tipo ? ' · ' + esc(x.tipo) : ''}</div></div><span class="btn sm">Analisar ${ic('chevron-right', 'sm')}</span></div>`).join('') : '<div class="empty">Nada encontrado.</div>'}</div></div>`;
+}
+
+function abrirAnalise(t) { S.ticker = t; S.mktTab = 'analise'; ANA = null; go('mercado'); }
+
+async function vPanorama() {
+  const [macro, watch] = await Promise.all([call('mkt.macro').catch(e => ({ erro: e.message })), call('mkt.watch.listar')]);
+  const m = macro || {};
+  $('#mkt').innerHTML = `
+    ${m.erro ? `<div class="demo"><span>${ic('alert')} ${esc(m.erro)}</span></div>` : `
+    <div class="grid g4">
+      <div class="card kpi"><span class="lbl">Selic</span><div class="val">${numBr(m.selic, 2)}%</div><div class="note">${m.selicTendencia < 0 ? '▼ em queda' : m.selicTendencia > 0 ? '▲ em alta' : 'estável'} · há 6 meses ${numBr(m.selic6m, 2)}%</div></div>
+      <div class="card kpi"><span class="lbl">CDI 12 meses</span><div class="val">${numBr(m.cdi12m, 2)}%</div><div class="note">taxa atual ${numBr(m.cdiAnual, 2)}% a.a.</div></div>
+      <div class="card kpi"><span class="lbl">IPCA 12 meses</span><div class="val">${numBr(m.ipca12m, 2)}%</div><div class="note">último mês ${numBr(m.ipcaMes, 2)}% (${m.ipcaRef ? mesCurto(m.ipcaRef) : ''})</div></div>
+      <div class="card kpi"><span class="lbl">Juro real</span><div class="val">${numBr(((1 + m.cdiAnual / 100) / (1 + m.ipca12m / 100) - 1) * 100, 1)}%</div><div class="note">CDI acima da inflação</div></div>
+    </div>
+    <div class="grid g4">${(m.mercados || []).map(x => `<div class="card kpi click" style="cursor:pointer" onclick="abrirAnalise('${x.id === 'ibov' ? 'IBOV' : x.id === 'dolar' ? 'USD' : x.id === 'sp500' ? 'SP500' : 'BTC'}')">
+      <div class="row between"><span class="lbl">${esc(x.nome)}</span>${spark(x.serie, 80, 26)}</div>
+      <div class="val sm">${x.id === 'ibov' || x.id === 'sp500' ? numBr(x.preco, 0) : x.id === 'dolar' ? 'R$ ' + numBr(x.preco, 2) : 'R$ ' + numBr(x.preco, 0)}</div>
+      <div class="note"><span class="${cls(x.d1)}">${pct(x.d1 * 100, 2)} hoje</span> · ${pct(x.m1 * 100)} 1m · ${pct(x.a1 * 100)} 12m</div></div>`).join('')}</div>`}
+    <div class="card"><div class="row between wrap"><h2>Watchlist</h2><div class="row"><button class="btn sm" onclick="atualizarWatch()">Atualizar scores</button><button class="btn sm pri" onclick="novoWatch()">+ Acompanhar</button></div></div>
+      ${watch.length ? `<div class="scroll"><table class="small"><thead><tr><th>Ativo</th><th class="r">Cotação</th><th class="r">Dia</th><th>Sinal</th><th class="r hide-m">Score</th><th class="r hide-m">Alvo compra</th><th class="r hide-m">Alvo venda</th><th></th></tr></thead><tbody>
+        ${watch.map(w => `<tr><td style="cursor:pointer" onclick="abrirAnalise('${esc(w.Ticker)}')"><b>${esc(w.Ticker)}</b><div class="tiny muted">${esc(w.Nome || '')}</div></td>
+          <td class="r num">${w.UltimoPreco ? numBr(w.UltimoPreco, 2) : '—'}</td><td class="r num ${cls(w.Variacao1d)}">${w.UltimoPreco ? pct(w.Variacao1d, 2) : ''}</td>
+          <td>${w.UltimoSinal ? `<span class="chip ${w.UltimoSinal}">${NIVEL_IC[w.UltimoSinal] || ''} ${esc(nomeSinal(w.UltimoSinal))}</span>` : '<span class="muted tiny">analise para ver</span>'}</td>
+          <td class="r num hide-m">${w.UltimoSinal ? w.UltimoScore : ''}</td><td class="r num hide-m">${w.AlvoCompra ? numBr(w.AlvoCompra, 2) : ''}</td><td class="r num hide-m">${w.AlvoVenda ? numBr(w.AlvoVenda, 2) : ''}</td>
+          <td class="r"><button class="btn sm ghost" onclick='novoWatch(${JSON.stringify(w).replace(/'/g, '&#39;')})' aria-label="editar">${ic('edit')}</button><button class="btn sm ghost danger" onclick="excluir('mkt.watch.excluir','${w.ID}')" aria-label="remover">${ic('x')}</button></td></tr>`).join('')}
+      </tbody></table></div>` : '<div class="empty">Adicione ativos que você quer acompanhar. A rotina diária recalcula o score e avisa quando ficar crítico, quando for boa hora ou quando bater o seu preço-alvo.</div>'}</div>
+    <div class="card"><h2>Como ler o score</h2><p class="muted small" style="margin:0">O score vai de −100 a +100 e junta 10 fatores com pesos que você pode mudar: tendência por regressão (com R²), médias móveis, momentum, IFR, MACD, Bollinger, risco, notícias, juros e os seus acontecimentos. Cada ativo tem um <b>backtest</b> (o score acertou no passado?) e um <b>modelo que aprende com o próprio ativo</b>, testado em dados que ele não viu. Quando o teste não mostra vantagem estatística, o app diz isso claramente — mercado é difícil de prever, e o app não esconde.</p></div>`;
+}
+
+const SINAIS_NOMES = { boa: 'Boa hora', favoravel: 'Favorável', neutro: 'Neutro', atencao: 'Atenção', critico: 'Crítico' };
+function nomeSinal(id) { return SINAIS_NOMES[id] || id; }
+
+function novoWatch(w) {
+  w = w || {};
+  form(w.ID ? 'Editar ' + w.Ticker : 'Acompanhar ativo', [
+    { name: 'Ticker', label: 'Ticker', value: w.Ticker || (S.ticker || ''), ph: 'VALE3, BTC, AAPL…' },
+    { name: 'AlvoCompra', label: 'Avisar quando cair até (preço de compra)', type: 'money', value: w.AlvoCompra ? brlInput(w.AlvoCompra) : '' },
+    { name: 'AlvoVenda', label: 'Avisar quando subir até (preço de venda)', type: 'money', value: w.AlvoVenda ? brlInput(w.AlvoVenda) : '' },
+    { name: 'Obs', label: 'Por que estou de olho', value: w.Obs }
+  ], async fd => { await run('mkt.watch.salvar', fd, 'Na watchlist'); render(); });
+}
+async function atualizarWatch() {
+  toast('Atualizando… cada ativo leva alguns segundos');
+  const r = await run('mkt.rotina');
+  const erros = r.filter(x => x.erro);
+  toast(r.length - erros.length + ' ativo(s) atualizado(s)' + (erros.length ? ' · erro em ' + erros.map(x => x.ticker).join(', ') : ''), !!erros.length);
+  render();
+}
+
+/* ── análise de um ativo ── */
+async function vAnalise() {
+  if (!S.ticker) { $('#mkt').innerHTML = '<div class="card"><div class="empty">Pesquise um ativo acima.</div></div>'; return; }
+  if (!ANA || ANA.info.ticker !== S.ticker && ANA.pedido !== S.ticker) {
+    $('#mkt').innerHTML = `<div class="card"><div class="loading">Baixando 5 anos de cotações de ${esc(S.ticker)}, notícias e juros… calculando indicadores, backtest e modelo.</div></div>`;
+    try { ANA = await call('mkt.analisar', { ticker: S.ticker }); ANA.pedido = S.ticker; }
+    catch (e) { $('#mkt').innerHTML = `<div class="card"><b>Não consegui analisar ${esc(S.ticker)}.</b><p class="muted">${esc(e.message)}</p></div>`; return; }
+  }
+  const r = ANA, a = r.analise, mo = r.moeda;
+  const preco = (v, moeda) => (r.info.classe === 'indice' && r.info.ticker !== 'USDBRL' ? numBr(v, v >= 1000 ? 0 : 2) + ' pts' : window.preco(v, moeda));
+  const m = a.modelo, bt = a.backtest;
+  const sinalCls = a.sinal.id;
+  const t = a.tendencias;
+  const ret = a.retornos;
+  $('#mkt').innerHTML = `
+    ${r.avisos.length ? `<div class="demo"><span>${esc(r.avisos.join(' '))}</span></div>` : ''}
+    <div class="card"><div class="row between wrap" style="align-items:flex-start">
+      <div><div class="row wrap"><h1 style="margin:0">${esc(r.info.ticker)}</h1><span class="chip ${sinalCls}" style="font-size:13px">${NIVEL_IC[sinalCls] || ''} ${esc(a.sinal.nome)} · ${a.score > 0 ? '+' : ''}${a.score}</span>${r.naCarteira ? '<span class="chip dica">na carteira</span>' : ''}</div>
+        <div class="muted">${esc(r.nome)} · ${esc(r.fonte)} · fechamento de ${dBrY(a.data)}</div></div>
+      <div style="text-align:right"><div class="kpi"><div class="val">${preco(a.preco, mo)}</div><div class="note"><span class="${cls(ret.d1)}">${pct(ret.d1 * 100, 2)} no dia</span> · ${pct(ret.m1 * 100)} 1m · ${pct(ret.a1 === null ? null : ret.a1 * 100)} 12m</div></div></div>
+    </div>
+    <div class="row wrap" style="margin-top:10px"><button class="btn sm" onclick="novoWatch(ANA.watch || {Ticker: ANA.info.ticker})">${r.naWatchlist ? ic('edit', 'sm') + ' Alvos na watchlist' : '+ Watchlist'}</button><button class="btn sm" onclick="novoMovimento({Ticker:'${esc(r.info.ticker)}'})">+ Lançar compra</button><button class="btn sm" onclick="novoEvento('${esc(r.info.ticker)}')">+ Acontecimento</button><button class="btn sm ghost" onclick="ANA=null;render()">${ic('refresh', 'sm')} Atualizar</button></div></div>
+
+    <div class="grid g2" style="grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)">
+      <div class="card"><h2>Leitura</h2>${gauge(a.score)}
+        <p style="margin:12px 0 6px"><b>Direção sugerida: ${esc(a.leitura.direcao)}</b> · confiança <b>${esc(a.leitura.confianca)}</b></p>
+        <p class="small" style="margin:0">${esc(a.leitura.texto)}</p>
+        ${a.alertas.length ? `<div style="margin-top:10px">${a.alertas.map(x => `<div class="tip"><span class="chip ${x.nivel}">${NIVEL_IC[x.nivel] || ''} ${esc(nomeSinal(x.nivel))}</span><div><b>${esc(x.titulo)}</b><p>${esc(x.texto)}</p></div></div>`).join('')}</div>` : ''}</div>
+      <div class="card"><h2>Cenários (simulação de Monte Carlo)</h2>
+        <table class="small"><thead><tr><th>Prazo</th><th class="r">Pessimista (10%)</th><th class="r">Central</th><th class="r">Otimista (90%)</th><th class="r">Chance de subir</th></tr></thead><tbody>
+        ${a.cenarios.map(c => `<tr><td>${c.dias === 21 ? '1 mês' : c.dias === 63 ? '3 meses' : c.dias === 252 ? '1 ano' : c.dias + ' pregões'}</td><td class="r num">${preco(c.p10, mo)}</td><td class="r num"><b>${preco(c.p50, mo)}</b></td><td class="r num">${preco(c.p90, mo)}</td><td class="r num">${Math.round(c.probAlta * 100)}%</td></tr>`).join('')}</tbody></table>
+        <p class="muted tiny">80% das trajetórias simuladas terminam entre o pessimista e o otimista, pela volatilidade de ${numBr(a.volatilidade * 100, 0)}% a.a. A tendência histórica entra pela metade (passado não garante futuro).</p></div>
+    </div>
+
+    <div class="card"><div class="row between wrap"><h2>Preço, médias e tendência</h2><span class="muted small">últimos 12 meses + projeção</span></div>
+      <div id="leg-preco"></div><div id="g-preco"></div><div id="tab-preco"></div></div>
+
+    <div class="grid g2">
+      <div class="card"><h2>Fatores do score</h2><p class="muted tiny" style="margin-top:0">Cada fator vai de −1 (puxa para baixo) a +1 (puxa para cima); o peso define quanto ele conta.</p>
+        ${a.fatores.map(f => `<div class="fator"><span>${esc(f.nome)} <span class="muted tiny">peso ${f.peso}</span></span><div class="trk" role="img" aria-label="${esc(f.nome)} ${numBr(f.valor, 2)}"><i style="left:${50 + Math.min(0, f.valor) * 50}%;width:${Math.abs(f.valor) * 50}%;background:${f.valor >= 0 ? 'var(--s1)' : 'var(--s2)'}"></i></div><b class="num" style="text-align:right">${f.valor > 0 ? '+' : ''}${numBr(f.valor, 2)}</b></div>`).join('')}
+        ${legenda([{ nome: 'puxa para cima', cor: 'var(--s1)', box: true }, { nome: 'puxa para baixo', cor: 'var(--s2)', box: true }])}</div>
+      <div class="card"><h2>Indicadores</h2><table class="small"><tbody>
+        <tr><td>IFR (RSI 14)</td><td class="r num">${numBr(a.rsi, 0)} <span class="muted">${a.rsi > 70 ? 'sobrecomprado' : a.rsi < 30 ? 'sobrevendido' : 'neutro'}</span></td></tr>
+        <tr><td>MACD (linha / sinal / histograma)</td><td class="r num">${numBr(a.macd.linha, 2)} / ${numBr(a.macd.sinal, 2)} / <span class="${cls(a.macd.hist)}">${numBr(a.macd.hist, 2)}</span></td></tr>
+        <tr><td>Médias 20 / 50 / 200</td><td class="r num">${numBr(a.sma20, 2)} / ${numBr(a.sma50, 2)} / ${a.sma200 ? numBr(a.sma200, 2) : '—'}</td></tr>
+        <tr><td>Bollinger (posição na banda)</td><td class="r num">${numBr(a.bollinger.pb * 100, 0)}% <span class="muted">${numBr(a.bollinger.lo, 2)} – ${numBr(a.bollinger.up, 2)}</span></td></tr>
+        <tr><td>Volatilidade anual</td><td class="r num">${numBr(a.volatilidade * 100, 1)}%</td></tr>
+        <tr><td>Queda desde a máxima (atual / pior)</td><td class="r num">${numBr(a.drawdown.atual * 100, 1)}% / ${numBr(a.drawdown.maximo * 100, 1)}%</td></tr>
+        <tr><td>Mínima / máxima de 52 semanas</td><td class="r num">${numBr(a.min52, 2)} / ${numBr(a.max52, 2)}</td></tr>
+        ${a.beta ? `<tr><td>Beta e correlação com ${esc(r.referencia === 'ibov' ? 'o Ibovespa' : r.referencia === 'sp500' ? 'o S&P 500' : r.referencia === 'btc' ? 'o Bitcoin' : 'o índice')}</td><td class="r num">${numBr(a.beta.beta, 2)} · ${numBr(a.beta.correlacao, 2)}</td></tr>` : ''}
+        <tr><td>Retornos 3m / 6m / 12m</td><td class="r num"><span class="${cls(ret.m3)}">${pct(ret.m3 === null ? null : ret.m3 * 100)}</span> / <span class="${cls(ret.m6)}">${pct(ret.m6 === null ? null : ret.m6 * 100)}</span> / <span class="${cls(ret.a1)}">${pct(ret.a1 === null ? null : ret.a1 * 100)}</span></td></tr>
+      </tbody></table>
+      <h3>Tendência por regressão</h3>
+      <table class="small"><thead><tr><th>Janela</th><th class="r">Ritmo anual</th><th class="r">R²</th><th class="r">Desvio da linha</th></tr></thead><tbody>
+        ${[['Curta', t.curta], ['Média', t.media], ['Longa', t.longa]].filter(x => x[1]).map(([n, x]) => `<tr><td>${n} (${x.janela} pregões)</td><td class="r num ${cls(x.anualPct)}">${pct(x.anualPct, 0)}</td><td class="r num">${numBr(x.r2, 2)} <span class="muted tiny">${x.r2 >= 0.6 ? 'forte' : x.r2 >= 0.3 ? 'moderada' : 'fraca'}</span></td><td class="r num">${x.z > 0 ? '+' : ''}${numBr(x.z, 1)}σ</td></tr>`).join('')}
+      </tbody></table>
+      <p class="muted tiny">R² mede o quanto a reta explica o preço (0 a 1). Desvio acima de +2σ ou abaixo de −2σ é um esticão que costuma corrigir.</p></div>
+    </div>
+
+    <div class="card"><h2>IFR (RSI 14)</h2><div id="g-rsi"></div></div>
+
+    <div class="grid g2">
+      <div class="card"><div class="row between"><h2>O modelo aprende com este ativo</h2><span class="chip ${m && m.temVantagem ? 'ok' : ''}">${m ? (m.temVantagem ? 'tem vantagem estatística' : 'sem vantagem comprovada') : 'histórico curto'}</span></div>
+        ${m ? `<p class="small" style="margin-top:0">${esc(m.leitura)}</p>
+        <div class="grid g3"><div class="kpi"><span class="lbl">Acerto da direção (teste)</span><div class="val sm">${Math.round(m.acertoTeste * 100)}%</div><div class="note">sempre “sobe”: ${Math.round(m.acertoBase * 100)}%</div></div>
+          <div class="kpi"><span class="lbl">Correlação (IC)</span><div class="val sm">${numBr(m.icTeste, 2)}</div><div class="note">t = ${numBr(m.icT, 1)} (precisa ≥ 2)</div></div>
+          <div class="kpi"><span class="lbl">Próximos ${m.horizonte} pregões</span><div class="val sm ${cls(m.retornoEsperadoPct)}">${pct(m.retornoEsperadoPct)}</div><div class="note">faixa ${pct(m.faixaPct[0], 0)} a ${pct(m.faixaPct[1], 0)} · ${Math.round(m.probAlta * 100)}% de subir</div></div></div>
+        <h3>O que o modelo aprendeu a valorizar</h3>
+        ${(() => { const mx = Math.max(1e-9, ...m.pesos.map(q => Math.abs(q.peso))); return m.pesos.map(p => ({ nome: p.nome, peso: p.peso, n: p.peso / mx })); })().map(p => `<div class="fator"><span>${esc(p.nome)}</span><div class="trk"><i style="left:${50 + Math.min(0, p.n) * 50}%;width:${Math.abs(p.n) * 50}%;background:${p.peso >= 0 ? 'var(--s1)' : 'var(--s2)'}"></i></div><b class="num" style="text-align:right">${p.peso > 0 ? '+' : ''}${numBr(p.peso, 2)}</b></div>`).join('')}
+        <p class="muted tiny">Regressão ridge treinada nos primeiros 65% do histórico e testada nos 35% finais, com intervalo para não “espiar” o futuro. ${m.independentesTeste} janelas independentes no teste.</p>` : '<p class="muted">Precisa de pelo menos ~1 ano de cotações.</p>'}</div>
+      <div class="card"><div class="row between"><h2>Backtest do score</h2><span class="chip ${bt && bt.significativo ? (bt.ic > 0 ? 'ok' : 'alerta') : ''}">${bt ? (bt.significativo ? (bt.ic > 0 ? 'funcionou neste ativo' : 'funcionou ao contrário') : 'não significativo') : ''}</span></div>
+        ${bt ? `<p class="small" style="margin-top:0">O que aconteceu ${bt.horizonte} pregões depois de cada sinal, em ${bt.amostras} dias (${bt.independentes} janelas independentes). Na média, o ativo subiu em ${Math.round(bt.base.acerto * 100)}% das janelas (${pct(bt.base.medio * 100)}).</p>
+        <table class="small"><thead><tr><th>Quando o sinal era</th><th class="r">Vezes</th><th class="r">Subiu depois</th><th class="r">Retorno médio</th></tr></thead><tbody>
+          ${['boa', 'favoravel', 'neutro', 'atencao', 'critico'].map(k => { const f = bt.faixas[k]; return `<tr><td><span class="chip ${k}">${nomeSinal(k)}</span></td><td class="r num">${f.n}</td><td class="r num">${f.n ? Math.round(f.acerto * 100) + '%' : '—'}</td><td class="r num ${f.n ? cls(f.medio) : ''}">${f.n ? pct(f.medio * 100) : '—'}</td></tr>`; }).join('')}
+        </tbody></table>
+        <p class="muted tiny">Correlação entre score e retorno futuro: ${numBr(bt.ic, 2)} (t = ${numBr(bt.icT, 1)}). Abaixo de t = 2 pode ser acaso.</p>` : ''}</div>
+    </div>
+
+    <div class="grid g2">
+      <div class="card"><div class="row between wrap"><h2>Notícias</h2>${r.noticias.length ? `<button class="btn sm" onclick="noticiasIa(this)">${ic('sparkles', 'sm')}Resumo com IA</button>` : ''}<span class="muted small">${a.sentimento.n ? 'sentimento ' + (a.sentimento.valor > 0.1 ? 'positivo' : a.sentimento.valor < -0.1 ? 'negativo' : 'neutro') + ' (' + numBr(a.sentimento.valor, 2) + ')' : ''}</span></div><div id="ana-ia"></div>
+        ${r.noticias.length ? `<div class="scroll-y">${r.noticias.map(n => `<div class="news"><span class="dot" style="background:${n.sentimento > 0.1 ? 'var(--s1)' : n.sentimento < -0.1 ? 'var(--s2)' : 'var(--line)'}" title="sentimento ${numBr(n.sentimento, 2)}"></span><div><a href="${esc(n.link)}" target="_blank" rel="noopener noreferrer">${esc(n.titulo)}</a><div class="tiny muted">${esc(n.fonte || '')} · ${n.diasAtras < 1 ? 'hoje' : 'há ' + Math.round(n.diasAtras) + ' dia(s)'}</div></div></div>`).join('')}</div>
+          ${legenda([{ nome: 'positiva', cor: 'var(--s1)', box: true }, { nome: 'negativa', cor: 'var(--s2)', box: true }, { nome: 'neutra', cor: 'var(--line)', box: true }])}
+          <p class="muted tiny">Sentimento lido pelas palavras do título (português e inglês), com peso maior para as mais recentes.</p>` : '<div class="empty">Sem notícias recentes.</div>'}</div>
+      <div class="card"><h2>Acontecimentos e juros</h2>
+        <table class="small"><tbody>
+          <tr><td>Selic</td><td class="r num">${r.macro.selic !== undefined ? numBr(r.macro.selic, 2) + '% ' + (r.macro.selicTendencia < 0 ? '▼ caindo' : r.macro.selicTendencia > 0 ? '▲ subindo' : '') : '—'}</td></tr>
+          <tr><td>CDI 12 meses / IPCA 12 meses</td><td class="r num">${r.macro.cdi12m !== undefined ? numBr(r.macro.cdi12m, 2) + '% / ' + numBr(r.macro.ipca12m, 2) + '%' : '—'}</td></tr>
+        </tbody></table>
+        <p class="muted tiny">Juros caindo costumam ajudar ações e FIIs; subindo, atrapalham.</p>
+        <h3>Seus acontecimentos que entram neste ativo</h3>
+        ${r.eventos.length ? r.eventos.map(e => `<div class="item"><span class="chip ${e.Peso > 0 ? 'favoravel' : 'atencao'}">${e.Peso > 0 ? '+' : ''}${e.Peso}</span><div class="grow"><b>${esc(e.Titulo)}</b><div class="tiny muted">${esc(e.Alvo)} · até ${dBrY(e.Fim)}</div></div></div>`).join('') : '<p class="muted small">Nenhum. Use “+ Acontecimento” para dizer ao app algo que ele não sabe (resultado ruim, aquisição, guerra, eleição…) e quanto isso puxa para cima ou para baixo.</p>'}</div>
+    </div>
+    <p class="muted tiny">Ferramenta de estudo, não recomendação de investimento. Dados podem ter atraso.</p>`;
+  graficosAnalise(a, mo);
+}
+
+function graficosAnalise(a, mo) {
+  const g = a.graf;
+  const n = g.datas.length;
+  const proj = g.projecao || [];
+  // datas futuras (dias úteis aproximados)
+  const fut = [];
+  let d = g.datas[n - 1];
+  proj.forEach(() => { do { d = addDiaIso(d, 1); } while ([0, 6].indexOf(new Date(d + 'T12:00').getDay()) >= 0); fut.push(d); });
+  const xs = g.datas.concat(fut);
+  const pad = arr => arr.concat(fut.map(() => null));
+  const bandaLo = g.datas.map(() => null).concat(proj.map(p => p.lo));
+  const bandaHi = g.datas.map(() => null).concat(proj.map(p => p.hi));
+  bandaLo[n - 1] = bandaHi[n - 1] = g.c[n - 1];
+  const tend = pad(g.tendencia).map((v, i) => (i >= n ? proj[i - n].mid : v));
+  if (tend[n - 1] === null) tend[n - 1] = g.c[n - 1];
+  const series = [
+    { nome: 'Preço', cor: 'var(--s1)', y: pad(g.c), largura: 2.2 },
+    { nome: 'Média 50', cor: 'var(--s2)', y: pad(g.sma50), largura: 1.5 },
+    { nome: 'Média 200', cor: 'var(--s4)', y: pad(g.sma200), largura: 1.5 },
+    { nome: 'Tendência + projeção', cor: 'var(--s3)', y: tend, dash: true, largura: 1.8 }
+  ];
+  $('#leg-preco').innerHTML = legenda(series.map(s => ({ nome: s.nome, cor: s.cor, dash: s.dash })).concat([{ nome: 'faixa provável (95%)', cor: 'var(--s3)', box: true }]));
+  const fy = v => (mo === 'USD' ? 'US$ ' : '') + numBr(v, Math.abs(v) >= 1000 ? 0 : 2);
+  chartLine($('#g-preco'), {
+    x: xs, series, banda: { lo: bandaLo, hi: bandaHi, nome: 'Faixa provável', cor: 'var(--s3)' }, fmtY: fy, fmtX: dBr, altura: 300,
+    tooltipX: (dd, i) => dBrY(dd) + (i >= n ? ' (projeção)' : ''), aria: 'Preço dos últimos 12 meses com médias móveis, tendência por regressão e projeção'
+  });
+  $('#tab-preco').innerHTML = tabelaDados(['Data', 'Preço', 'Média 50', 'Média 200'], g.datas.map((dd, i) => [dBrY(dd), numBr(g.c[i], 2), g.sma50[i] ? numBr(g.sma50[i], 2) : '—', g.sma200[i] ? numBr(g.sma200[i], 2) : '—']).filter((x, i) => i % 5 === 0 || i === n - 1).reverse());
+  chartLine($('#g-rsi'), {
+    x: g.datas, series: [{ nome: 'IFR', cor: 'var(--s1)', y: g.rsi }], refY: [{ v: 70, rotulo: '70 sobrecomprado' }, { v: 30, rotulo: '30 sobrevendido' }],
+    fmtY: v => numBr(v, 0), fmtX: dBr, altura: 140, tooltipX: dBrY
+  });
+}
+
+/* ── alertas ── */
+async function vAlertas() {
+  const al = await call('mkt.alertas', { todos: true });
+  const naoLidos = al.filter(a => !a.Lido).length;
+  $('#mkt').innerHTML = `<div class="card"><div class="row between"><h2>Alertas ${naoLidos ? `<span class="chip alerta">${naoLidos} novo(s)</span>` : ''}</h2>${naoLidos ? '<button class="btn sm" onclick="lerAlertas()">Marcar como lidos</button>' : ''}</div>
+    ${al.length ? al.map(a => `<div class="tip" style="${a.Lido ? 'opacity:.6' : ''}"><span class="chip ${a.Nivel}">${NIVEL_IC[a.Nivel] || ''} ${esc(nomeSinal(a.Nivel))}</span><div class="grow"><b>${esc(a.Titulo)}</b><p>${esc(a.Texto)}</p><div class="tiny muted">${esc(String(a.DataHora).slice(0, 16))}${a.Ticker && a.Ticker !== 'DOC' ? ` · <a href="#" onclick="abrirAnalise('${esc(a.Ticker)}');return false">analisar ${esc(a.Ticker)}</a>` : ''}</div></div></div>`).join('')
+      : '<div class="empty">Nenhum alerta ainda. Eles aparecem quando a rotina diária encontra um sinal crítico, uma boa hora, um preço-alvo atingido ou um documento vencendo.</div>'}</div>`;
+}
+async function lerAlertas() { await run('mkt.alertas.lidos'); S.alertas = 0; render(); }
+
+/* ── acontecimentos e pesos ── */
+async function vAjustes() {
+  const [evs, ana] = await Promise.all([call('mkt.eventos'), Promise.resolve(ANA)]);
+  const pesos = ana ? ana.pesos : null;
+  $('#mkt').innerHTML = `<div class="grid g2">
+    <div class="card"><div class="row between"><h2>Acontecimentos</h2><button class="btn sm pri" onclick="novoEvento()">+ Novo</button></div>
+      <p class="muted small" style="margin-top:0">Coisas que os números ainda não mostram. Peso de −3 (puxa muito para baixo) a +3 (puxa muito para cima), para um ativo, uma classe ou todos.</p>
+      ${evs.length ? evs.map(e => `<div class="item"><span class="chip ${e.Peso > 0 ? 'favoravel' : e.Peso < 0 ? 'atencao' : ''}">${e.Peso > 0 ? '+' : ''}${e.Peso}</span><div class="grow"><span class="t">${esc(e.Titulo)}</span><div class="muted small">${esc(e.Alvo)} · ${dBr(e.Inicio)} a ${dBrY(e.Fim)}${e.Fim < hojeIso() ? ' · encerrado' : ''}</div></div><button class="btn sm ghost" onclick='novoEvento(null, ${JSON.stringify(e).replace(/'/g, '&#39;')})' aria-label="editar">${ic('edit')}</button><button class="btn sm ghost danger" onclick="excluir('mkt.evento.excluir','${e.ID}')" aria-label="excluir">${ic('trash')}</button></div>`).join('') : '<div class="empty">Nenhum acontecimento.</div>'}</div>
+    <div class="card"><h2>Pesos do score</h2><p class="muted small" style="margin-top:0">Quanto cada fator conta (0 a 100). O backtest de cada ativo mostra se a sua combinação funciona.</p>
+      <form id="f-pesos">${pesos ? Object.keys(pesos).map(k => `<div class="fator" style="grid-template-columns:1.4fr 2fr 54px"><span>${esc(ana.fatoresNomes[k] || k)}</span><input type="range" min="0" max="40" name="${k}" value="${pesos[k]}" oninput="this.parentNode.querySelector('b').textContent=this.value" aria-label="${esc(ana.fatoresNomes[k] || k)}"><b class="num" style="text-align:right">${pesos[k]}</b></div>`).join('') : '<p class="muted small">Abra a análise de algum ativo primeiro para carregar os pesos atuais.</p>'}
+        ${pesos ? '<div class="row" style="justify-content:flex-end;margin-top:10px"><button type="button" class="btn" onclick="pesosPadrao()">Padrão</button><button class="btn pri">Salvar pesos</button></div>' : ''}</form></div>
+  </div>`;
+  const f = $('#f-pesos');
+  if (f && pesos) f.addEventListener('submit', async e => {
+    e.preventDefault();
+    const p = {};
+    [...f.querySelectorAll('input[type=range]')].forEach(i => { p[i.name] = Number(i.value); });
+    await run('mkt.pesos.salvar', p, 'Pesos salvos — as análises usam a nova combinação');
+    ANA = null;
+  });
+}
+async function pesosPadrao() {
+  await run('mkt.pesos.salvar', { tendencia: 20, medias: 15, momentum: 15, rsi: 8, macd: 8, bollinger: 4, risco: 10, noticias: 10, macro: 5, eventos: 5 }, 'Pesos padrão');
+  ANA = null; S.mktTab = 'analise'; render();
+}
+
+function novoEvento(alvo, e) {
+  e = e || {};
+  form(e.ID ? 'Editar acontecimento' : 'Novo acontecimento', [
+    { name: 'Titulo', label: 'O que aconteceu', value: e.Titulo, ph: 'Ex.: Balanço fraco, corte de dividendos, eleição…' },
+    { name: 'Alvo', label: 'Afeta', value: e.Alvo || alvo || 'todos', list: ['todos', 'classe:acao', 'classe:fii', 'classe:cripto', 'classe:exterior'].concat(alvo ? [alvo] : []), help: 'Um ticker (PETR4), uma classe (classe:fii) ou todos.' },
+    { name: 'Peso', label: 'Força (−3 a +3)', type: 'select', value: e.Peso === undefined ? -1 : e.Peso, options: [[-3, '−3 puxa muito para baixo'], [-2, '−2'], [-1, '−1 puxa um pouco para baixo'], [1, '+1 puxa um pouco para cima'], [2, '+2'], [3, '+3 puxa muito para cima']] },
+    { name: 'Inicio', label: 'Desde', type: 'date', value: e.Inicio || hojeIso() },
+    { name: 'Fim', label: 'Vale até', type: 'date', value: e.Fim || addDiaIso(hojeIso(), 30) }
+  ], async fd => { await run('mkt.evento.salvar', Object.assign({ ID: e.ID }, fd), 'Acontecimento salvo'); ANA = null; render(); });
+}
+</script>

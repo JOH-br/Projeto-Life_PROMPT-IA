@@ -1,0 +1,12 @@
+{
+  "name": "projeto-life-prompt-ia",
+  "private": true,
+  "description": "Life — sistema pessoal (Google Apps Script + Sheets)",
+  "scripts": {
+    "test": "node --test tests/",
+    "importar": "node dev/importar-planilha.js",
+    "preview": "node dev/build-preview.js",
+    "push": "npm test && clasp push",
+    "importar:contas": "node dev/importar-contas.js"
+  }
+}
