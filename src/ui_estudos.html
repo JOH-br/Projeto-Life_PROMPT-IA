@@ -1,0 +1,480 @@
+<script>
+/* ─────────────── Estudos ───────────────
+   Semana (o que estudar primeiro + plano em volta do turno) · Faculdade (disciplinas, notas,
+   faltas, Moodle) · Cursos · Flashcards (revisão espaçada) · cronômetro de foco. */
+let EST = null;
+const EST_SIT = { ok: ['ok', 'no caminho'], garantido: ['ok', 'garantido'], aprovado: ['ok', 'aprovado'], atencao: ['aviso', 'atenção'], impossivel: ['alerta', 'recuperação'], abaixo: ['alerta', 'abaixo da média'], 'sem notas': ['', 'sem notas'] };
+const EST_TIPO = { prova: '📝 prova', entrega: '📤 entrega', aula: '🎓 aula', evento: '🎓 evento' };
+const estHm = m => { const h = Math.floor(m / 60) % 24, mm = Math.round(m % 60); return String(h).padStart(2, '0') + ':' + String(mm).padStart(2, '0'); };
+const estDur = m => (m >= 60 ? Math.floor(m / 60) + 'h' + (m % 60 ? String(Math.round(m % 60)).padStart(2, '0') : '') : Math.round(m) + ' min');
+const estNum = n => (n === null || n === undefined ? '—' : String(Math.round(n * 100) / 100).replace('.', ','));
+
+VIEWS.estudos = async function () {
+  const tab = S.estTab || 'semana';
+  $('#main').innerHTML = `${demoBanner()}<div class="row between wrap" style="margin-bottom:10px"><div><h1>Estudos</h1><div class="muted small">Faculdade, cursos e revisão, no tempo que sobra do turno.</div></div>
+    <div class="row wrap"><button class="btn" onclick="abrirFoco()">${ic('clock')}Foco</button><button class="btn pri" onclick="novaDisciplina()">+ Disciplina</button></div></div>
+    ${tabs([['semana', 'Semana', 'calendar'], ['faculdade', 'Faculdade', 'book'], ['cursos', 'Cursos', 'trophy'], ['cartoes', 'Flashcards', 'layers']], tab, 'estTab')}
+    <div id="est"><div class="loading">Carregando…</div></div>`;
+  EST = await call('estudos');
+  const alvo = $('#est');
+  if (!alvo) return;
+  alvo.innerHTML = tab === 'faculdade' ? estFaculdade() : tab === 'cursos' ? estCursos() : tab === 'cartoes' ? estCartoes() : estSemana();
+  focoPilula();
+};
+
+/* ── Semana ── */
+function estSemana() {
+  const e = EST, p = e.plano, agora = new Date(), agoraMin = agora.getHours() * 60 + agora.getMinutes();
+  const prox = e.proximos.find(x => x.Data >= e.hoje && (x.Tipo === 'prova' || x.Tipo === 'entrega'));
+  const meta = e.cfg.metaSemanaMin;
+  const turnoTxt = (() => {
+    if (!p || !p.turnos) return '';
+    const ds = p.turnos.map((t, i) => (t ? ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][i] : null)).filter(Boolean);
+    const t = p.turnos.find(Boolean);
+    return t ? `Turno visto no ponto: ${ds.join(', ')} · ${t.ini} → ${t.fim}${t.vira ? ' (do dia seguinte)' : ''}. Os blocos ficam fora do trajeto e do sono depois do turno.` : 'Sem batidas de ponto recentes: o plano usa o dia todo (8h às 23h).';
+  })();
+  return `<div class="grid g3">
+      <div class="card kpi"><span class="lbl">${ic('clock')}Foco nos últimos 7 dias</span><div class="val">${estDur(e.foco.semanaMin)}</div><div class="note">meta ${estDur(meta)} por semana · hoje ${estDur(e.foco.hojeMin)}</div><div class="bar"><i style="width:${Math.min(100, e.foco.semanaMin / meta * 100)}%"></i></div></div>
+      <div class="card kpi"><span class="lbl">${ic('layers')}Flashcards para hoje</span><div class="val">${e.cartoes.hoje}</div><div class="note">${e.cartoes.total} no total${e.cartoes.hoje ? ` · <a style="cursor:pointer" onclick="revisarCartoes()">revisar agora</a>` : ''}</div></div>
+      <div class="card kpi"><span class="lbl">${ic('alarm')}Próxima prova ou entrega</span><div class="val sm">${prox ? esc(prox.Titulo) : '—'}</div><div class="note">${prox ? dBr(prox.Data) + (prox.Hora ? ' ' + prox.Hora : '') + ' · ' + (EST_TIPO[prox.Tipo] || '') : e.moodle.ligado ? 'nada nos próximos 30 dias' : 'ligue o Moodle na aba Faculdade'}</div></div></div>
+    <div class="grid g2" style="margin-top:14px">
+      <div class="card"><div class="row between"><h2>O que estudar primeiro</h2><button class="btn sm" onclick="estIa()">${ic('sparkles')}Sugestões da IA</button></div>
+        ${e.prioridades.length ? e.prioridades.map(x => `<div class="tip"><span class="chip ${x.nivel}">${NIVEL[x.nivel] || x.nivel}</span><div><b>${esc(x.titulo)}</b><p>${esc(x.motivo)}</p></div></div>`).join('') : `<div class="empty">${ic('check', 'lg')}<span>Nada urgente. Cadastre as disciplinas e ligue o Moodle para o Life avisar de provas e entregas.</span></div>`}</div>
+      <div class="card"><div class="row between"><h2>Sua semana</h2><button class="btn sm ghost" onclick="estPlanoCfg()" aria-label="ajustar o plano">${ic('edit')}Ajustar</button></div>
+        <p class="muted small" style="margin-top:2px">${esc(turnoTxt)}</p>
+        ${p ? `<div class="est-semana">${p.dias.map((d, k) => `<div class="est-dia ${k === 0 ? 'hoje' : ''}"><div class="est-dia-cab"><b>${k === 0 ? 'Hoje' : k === 1 ? 'Amanhã' : d.dia}</b><span class="muted tiny">${dBr(d.data)}${d.feitoMin ? ' · ✓ ' + estDur(d.feitoMin) : ''}</span></div>
+          ${d.blocos.length ? d.blocos.map(b => { const passou = k === 0 && b.fim <= agoraMin; return `<div class="est-bloco ${passou ? 'passou' : ''}"><span class="num">${estHm(b.ini)}–${estHm(b.fim)}</span><div class="grow"><b>${esc(b.titulo)}</b>${b.motivo ? `<div class="muted tiny">${esc(b.motivo)}</div>` : ''}</div>${passou ? '' : `<button class="btn sm ghost" onclick="abrirFoco('${esc(b.ref)}','${esc(String(b.titulo).replace(/['\\]/g, '’'))}')" aria-label="começar foco">${ic('play')}</button>`}</div>`; }).join('') : `<div class="muted tiny" style="padding:4px 0">${d.livreMin < 60 ? 'sem tempo livre' : 'livre'}</div>`}</div>`).join('')}</div>
+          <div class="muted tiny" style="margin-top:8px">Planejado ${estDur(p.planejadoMin)} de ${estDur(p.metaMin)}${p.planejadoMin < p.metaMin - p.feitoMin ? ' · não coube tudo: aumente os blocos por dia ou a janela' : ''}.</div>` : ''}
+      </div></div>
+    ${e.foco.recentes.length ? `<div class="card" style="margin-top:14px"><h2>Sessões de foco</h2><div class="list">${e.foco.recentes.map(s => `<div class="item"><span class="num">${dBr(s.Data)}${s.Inicio ? ' ' + esc(s.Inicio) : ''}</span><div class="grow">${estDur(s.Minutos)} · ${esc(estAssunto(s))}</div><button class="btn sm ghost danger" onclick="excluir('estudos.foco.excluir','${s.ID}','Apagar a sessão?')" aria-label="apagar">${ic('trash')}</button></div>`).join('')}</div></div>` : ''}`;
+}
+function estAssunto(s) {
+  const d = s.DisciplinaID && EST.disciplinas.find(x => x.ID === s.DisciplinaID);
+  const c = s.CursoID && EST.cursos.find(x => x.ID === s.CursoID);
+  return d ? d.Nome : c ? c.Nome : s.Obs || 'estudo livre';
+}
+async function estIa() {
+  const bg = form('Sugestões da IA', [{ html: '<div id="est-ia" class="md"><div class="loading">Pensando…</div></div>' }], async () => {}, '', { okLabel: 'Fechar' });
+  try { const r = await call('estudos.ia'); $('#est-ia').innerHTML = mdHtml(r.texto); }
+  catch (err) { const el = bg.querySelector('#est-ia'); if (el) el.innerHTML = `<div class="tip"><span class="chip dica">Dica</span><div><p>${esc(err.message || err)}</p></div></div>`; }
+}
+function estPlanoCfg() {
+  const c = EST.cfg;
+  form('Ajustar a semana de estudo', [
+    { name: 'metaH', label: 'Horas de estudo por semana', type: 'dec', value: String(c.metaSemanaMin / 60).replace('.', ',') },
+    { name: 'blocoMin', label: 'Tamanho do bloco (min)', type: 'number', value: c.blocoMin },
+    { name: 'maxBlocosDia', label: 'Máximo de blocos por dia', type: 'number', value: c.maxBlocosDia },
+    { name: 'inicioJanela', label: 'Estudar a partir de', type: 'time', value: estHm(c.inicioJanela) },
+    { name: 'fimJanela', label: 'Estudar até', type: 'time', value: estHm(c.fimJanela) },
+    { name: 'sonoH', label: 'Horas de sono depois do turno da noite', type: 'dec', value: String(c.sonoMin / 60).replace('.', ',') },
+    { name: 'trajetoMin', label: 'Trajeto até o trabalho (min)', type: 'number', value: c.trajetoMin }
+  ], async fd => {
+    await run('estudos.config', { metaSemanaMin: Math.round(fd.metaH * 60), blocoMin: fd.blocoMin, maxBlocosDia: fd.maxBlocosDia, inicioJanela: fd.inicioJanela, fimJanela: fd.fimJanela, sonoMin: Math.round(fd.sonoH * 60), trajetoMin: fd.trajetoMin }, 'Plano ajustado');
+    render();
+  });
+}
+
+/* ── Faculdade ── */
+function estFaculdade() {
+  const e = EST;
+  const ativas = e.disciplinas.filter(d => d.Status !== 'concluida'), antigas = e.disciplinas.filter(d => d.Status === 'concluida');
+  const ult = e.moodle.ultima;
+  return `<div class="card est-moodle"><div class="row between wrap"><div><h2 style="margin:0">Moodle</h2>
+      <div class="muted small">${e.moodle.ligado ? (ult && ult.ok ? `Ligado · ${ult.eventos} item(ns) no calendário · última leitura ${esc(String(ult.em || '').slice(8, 10) + '/' + String(ult.em || '').slice(5, 7) + ' ' + String(ult.em || '').slice(11, 16))}` : `Ligado${ult && ult.erro ? ' · ' + esc(ult.erro) : ''}`) : 'Provas, entregas e aulas entram sozinhas na Agenda pelo link do calendário (sem senha).'}</div></div>
+      <div class="row wrap">${e.moodle.ligado ? `<button class="btn sm" onclick="estMoodleSync()">${ic('refresh')}Atualizar</button><button class="btn sm ghost" onclick="estMoodle()">Trocar link</button>` : `<button class="btn sm pri" onclick="estMoodle()">${ic('link')}Ligar o Moodle</button>`}<button class="btn sm ghost" onclick="estMoodleArquivo()" title="enviar o arquivo .ics exportado">${ic('upload')}.ics</button></div></div>
+      ${e.semEventoDisciplina.length ? `<div class="row wrap" style="margin-top:10px"><span class="muted small">Do Moodle, sem disciplina:</span>${e.semEventoDisciplina.map(c => `<button class="chip" style="cursor:pointer" onclick="novaDisciplina(null, ${esc(JSON.stringify(c))})">+ ${esc(c)}</button>`).join('')}</div>` : ''}</div>
+    <div class="row between wrap" style="margin:16px 0 8px"><h2 style="margin:0">Disciplinas</h2><div class="row wrap"><button class="btn sm" onclick="estImportarNotas()">${ic('upload')}Notas do boletim</button><button class="btn sm" onclick="estEvento()">+ Prova/entrega</button></div></div>
+    ${ativas.length ? `<div class="grid g3">${ativas.map(estCardDisciplina).join('')}</div>` : `<div class="card"><div class="empty">${ic('book', 'lg')}<span>Cadastre as disciplinas do semestre: nome, horário e a média para passar.</span><button class="btn pri sm" onclick="novaDisciplina()">+ Disciplina</button></div></div>`}
+    <div class="card" style="margin-top:14px"><h2>Próximas provas e entregas</h2><div class="list">${e.proximos.length ? e.proximos.map(x => {
+      const d = e.disciplinas.find(y => y.ID === x.DisciplinaID);
+      const atras = x.Data < e.hoje;
+      return `<div class="item"><input type="checkbox" onchange="estFeito('${x.ID}', this.checked)" style="width:20px;height:20px" aria-label="feito"><div class="grow"><div class="row wrap"><b>${esc(x.Titulo)}</b><span class="chip ${x.Tipo === 'prova' ? 'alerta' : x.Tipo === 'entrega' ? 'aviso' : ''}">${EST_TIPO[x.Tipo] || x.Tipo}</span></div>
+        <div class="muted small ${atras ? 'neg' : ''}">${atras ? 'passou · ' : ''}${dBrY(x.Data)}${x.Hora ? ' ' + esc(x.Hora) : ''}${d ? ' · ' + esc(d.Nome) : x.Curso ? ' · ' + esc(x.Curso) : ''}${x.Origem === 'moodle' ? ' · Moodle' : ''}</div></div>
+        ${x.Origem !== 'moodle' ? `<button class="btn sm ghost" onclick="estEvento('${x.ID}')" aria-label="editar">${ic('edit')}</button><button class="btn sm ghost danger" onclick="excluir('estudos.evento.excluir','${x.ID}','Apagar?')" aria-label="apagar">${ic('trash')}</button>` : ''}</div>`;
+    }).join('') : '<div class="empty">Nada nos próximos 30 dias.</div>'}</div></div>
+    ${antigas.length ? `<details class="card" style="margin-top:14px"><summary><b>Concluídas (${antigas.length})</b></summary><div class="list" style="margin-top:8px">${antigas.map(d => `<div class="item" style="cursor:pointer" onclick="estDisciplina('${d.ID}')"><span class="est-cor" style="background:${d.Cor}"></span><div class="grow">${esc(d.Nome)}</div><span class="num">${estNum(d.media.media)}</span></div>`).join('')}</div></details>` : ''}`;
+}
+function estCardDisciplina(d) {
+  const m = d.media, f = d.freq, s = EST_SIT[m.situacao] || ['', m.situacao];
+  return `<div class="card est-disc" style="--dc:${d.Cor}" onclick="estDisciplina('${d.ID}')" tabindex="0" role="button" aria-label="${esc(d.Nome)}">
+    <div class="row between"><b class="est-nome">${esc(d.Nome)}</b><span class="chip ${s[0]}">${s[1]}</span></div>
+    <div class="muted tiny">${[d.Professor, d.Dias ? d.Dias.replace(/,/g, ', ') + (d.HoraIni ? ' ' + d.HoraIni + (d.HoraFim ? '–' + d.HoraFim : '') : '') : ''].filter(Boolean).map(esc).join(' · ') || '&nbsp;'}</div>
+    <div class="row between" style="margin-top:10px;align-items:flex-end"><div><div class="muted tiny">média</div><div class="est-media">${estNum(m.media)}</div></div>
+      <div style="text-align:right">${m.precisa !== null && m.situacao !== 'garantido' ? `<div class="muted tiny">precisa no que falta</div><b class="${m.precisa > 10 ? 'neg' : ''}">${estNum(m.precisa)}</b>` : m.situacao === 'garantido' ? '<div class="muted tiny">já passou</div><b class="pos">✓</b>' : `<div class="muted tiny">para passar</div><b>${estNum(m.minimo)}</b>`}</div></div>
+    <div class="row between" style="margin-top:10px"><span class="muted tiny">faltas ${f.faltas}${f.limite !== null ? ' de ' + f.limite : ''}</span><button class="btn sm ghost" onclick="event.stopPropagation();estFalta('${d.ID}')">+1 falta</button></div>
+    ${f.limite !== null ? `<div class="bar est-freq ${f.status}"><i style="width:${Math.min(100, f.faltas / Math.max(1, f.limite) * 100)}%"></i></div>` : ''}
+    ${d.proximos.length ? `<div class="est-prox">${d.proximos.map(x => `<div class="tiny"><b>${dBr(x.Data)}</b> ${esc(x.Titulo)}</div>`).join('')}</div>` : ''}
+  </div>`;
+}
+function estDisciplina(id) {
+  const d = EST.disciplinas.find(x => x.ID === id);
+  if (!d) return;
+  const m = d.media;
+  const html = `<div class="row wrap" style="gap:6px;margin-bottom:10px">${d.Professor ? `<span class="chip">${ic('user')}${esc(d.Professor)}</span>` : ''}${d.Dias ? `<span class="chip">${ic('calendar')}${esc(d.Dias.replace(/,/g, ', '))} ${esc(d.HoraIni || '')}${d.HoraFim ? '–' + esc(d.HoraFim) : ''}</span>` : ''}${d.Local ? `<span class="chip">${ic('pin')}${esc(d.Local)}</span>` : ''}${d.Link ? `<span class="chip">${ic('link')}link da aula</span>` : ''}</div>
+    <div class="grid g3" style="margin-bottom:12px"><div class="card kpi"><span class="lbl">Média</span><div class="val">${estNum(m.media)}</div><div class="note">para passar: ${estNum(m.minimo)}</div></div>
+      <div class="card kpi"><span class="lbl">Garantido</span><div class="val">${estNum(m.garantido)}</div><div class="note">com o que já tem nota</div></div>
+      <div class="card kpi"><span class="lbl">Precisa no que falta</span><div class="val ${m.precisa > 10 ? 'neg' : ''}">${m.situacao === 'garantido' ? '✓' : estNum(m.precisa)}</div><div class="note">${m.pendentes} avaliação(ões) sem nota</div></div></div>
+    <div class="row between"><h3 style="margin:0">Avaliações</h3><button type="button" class="btn sm" onclick="estAvaliacao('${d.ID}')">+ Avaliação</button></div>
+    <div class="list">${d.avaliacoes.length ? d.avaliacoes.map(a => `<div class="item"><div class="grow"><b>${esc(a.Nome)}</b><div class="muted tiny">${a.Peso !== '' && a.Peso !== null && a.Peso !== undefined ? 'peso ' + esc(a.Peso) : 'sem peso'}${a.Data ? ' · ' + dBrY(a.Data) : ''}${a.Origem && a.Origem !== 'manual' ? ' · ' + esc(a.Origem) : ''}</div></div>
+      <span class="num">${a.Nota !== '' && a.Nota !== null && a.Nota !== undefined ? esc(String(a.Nota).replace('.', ',')) + (Number(a.NotaMax) && Number(a.NotaMax) !== 10 ? '/' + a.NotaMax : '') : '<span class="muted">—</span>'}</span>
+      <button type="button" class="btn sm ghost" onclick="estAvaliacao('${d.ID}','${a.ID}')" aria-label="editar">${ic('edit')}</button><button type="button" class="btn sm ghost danger" onclick="estApagar('estudos.avaliacao.excluir','${a.ID}','Apagar a avaliação?')" aria-label="apagar">${ic('trash')}</button></div>`).join('') : '<div class="empty">Sem avaliações. Ex.: AV1 (peso 40), AV2 (peso 60).</div>'}</div>
+    <div class="row between" style="margin-top:12px"><h3 style="margin:0">Faltas ${d.freq.faltas}${d.freq.limite !== null ? ' de ' + d.freq.limite : ''}</h3><button type="button" class="btn sm" onclick="estFalta('${d.ID}')">+1 falta</button></div>
+    <div class="list">${d.faltasLista.map(f => `<div class="item"><span class="num">${dBrY(f.Data)}</span><div class="grow muted small">${f.Qtd > 1 ? f.Qtd + ' aulas' : '1 aula'}${f.Obs ? ' · ' + esc(f.Obs) : ''}</div><button type="button" class="btn sm ghost danger" onclick="estApagar('estudos.falta.excluir','${f.ID}','Apagar a falta?')" aria-label="apagar">${ic('trash')}</button></div>`).join('') || '<div class="muted small">Nenhuma falta.</div>'}</div>`;
+  form(d.Nome, [{ html }], async () => {}, '', { wide: true, okLabel: 'Fechar', extraBtn: `<button type="button" class="btn danger" style="margin-right:auto" onclick="this.closest('.modal-bg').remove();excluir('estudos.disciplina.excluir','${d.ID}','Apagar a disciplina com as notas e faltas?')">${ic('trash')}Apagar</button><button type="button" class="btn" onclick="this.closest('.modal-bg').remove();novaDisciplina('${d.ID}')">${ic('edit')}Editar</button>` });
+}
+async function estApagar(acao, id, msg) {
+  if (!confirm(msg)) return;
+  const aberto = document.querySelector('.modal-bg');
+  await run(acao, { ID: id }, 'Apagado');
+  const did = estModalDisc();
+  if (aberto) aberto.remove();
+  await recarregarEstudos();
+  if (did) estDisciplina(did);
+}
+function estModalDisc() { const h = document.querySelector('.modal-bg .modal h2'); const d = h && EST.disciplinas.find(x => x.Nome === h.textContent); return d ? d.ID : null; }
+async function recarregarEstudos() { limparCache(); await VIEWS.estudos(); }
+function novaDisciplina(id, moodle) {
+  const d = (id && EST && EST.disciplinas.find(x => x.ID === id)) || {};
+  form(id ? 'Editar disciplina' : 'Nova disciplina', [
+    { name: 'Nome', label: 'Nome', value: d.Nome || (moodle ? String(moodle).replace(/^[A-Z0-9_.-]+\s*[-–:]\s*/, '') : ''), ph: 'Ex.: Cálculo I' },
+    { name: 'Professor', label: 'Professor(a)', value: d.Professor || '' },
+    { name: 'Dias', label: 'Dias de aula', value: d.Dias || '', ph: 'seg, qua (vazio = EAD)' },
+    { name: 'HoraIni', label: 'Começa', type: 'time', value: d.HoraIni || '' },
+    { name: 'HoraFim', label: 'Termina', type: 'time', value: d.HoraFim || '' },
+    { name: 'Local', label: 'Sala ou polo', value: d.Local || '' },
+    { name: 'Link', label: 'Link da aula (Meet, Teams…)', value: d.Link || '' },
+    { name: 'MediaMin', label: 'Média para passar', type: 'dec', value: d.MediaMin !== undefined && d.MediaMin !== '' ? String(d.MediaMin).replace('.', ',') : '6' },
+    { name: 'AulasTotal', label: 'Total de aulas no semestre (para o limite de faltas)', type: 'number', value: d.AulasTotal || '' },
+    { name: 'FreqMin', label: 'Presença mínima (%)', type: 'number', value: d.FreqMin || 75 },
+    { name: 'Moodle', label: 'Nome ou código no Moodle', value: d.Moodle || moodle || '', help: 'Para casar as provas e entregas do calendário com esta disciplina.' },
+    { name: 'Cor', label: 'Cor', type: 'color', value: d.Cor || '#2563eb' },
+    { name: 'Status', label: 'Situação', type: 'select', value: d.Status || 'ativa', options: [['ativa', 'Cursando'], ['concluida', 'Concluída']] }
+  ], async fd => {
+    await run('estudos.disciplina.salvar', Object.assign(id ? { ID: id } : {}, fd), id ? 'Salva' : 'Disciplina criada');
+    S.estTab = 'faculdade';
+    render();
+  });
+}
+function estAvaliacao(did, aid) {
+  const d = EST.disciplinas.find(x => x.ID === did), a = (aid && d.avaliacoes.find(x => x.ID === aid)) || {};
+  const aberto = document.querySelector('.modal-bg');
+  form(aid ? 'Editar avaliação' : 'Nova avaliação · ' + d.Nome, [
+    { name: 'Nome', label: 'Avaliação', value: a.Nome || '', ph: 'AV1, Prova 2, Trabalho' },
+    { name: 'Peso', label: 'Peso (vazio = todas iguais)', value: a.Peso !== undefined && a.Peso !== '' ? String(a.Peso).replace('.', ',') : '' },
+    { name: 'Nota', label: 'Nota (vazio = ainda não fez)', type: 'text', value: a.Nota !== undefined && a.Nota !== '' ? String(a.Nota).replace('.', ',') : '' },
+    { name: 'NotaMax', label: 'Vale até', type: 'dec', value: a.NotaMax || 10 },
+    { name: 'Data', label: 'Data', type: 'date', value: a.Data || '' }
+  ], async fd => {
+    await run('estudos.avaliacao.salvar', Object.assign({ DisciplinaID: did }, aid ? { ID: aid } : {}, fd), 'Salva');
+    if (aberto) aberto.remove();
+    await recarregarEstudos();
+    estDisciplina(did);
+  });
+}
+async function estFalta(did) {
+  const aberto = document.querySelector('.modal-bg');
+  await run('estudos.falta', { DisciplinaID: did }, 'Falta anotada');
+  if (navigator.vibrate) navigator.vibrate(10);
+  await recarregarEstudos();
+  const d = EST.disciplinas.find(x => x.ID === did);
+  if (d && d.freq.status === 'atencao') toast('Atenção: restam ' + d.freq.restam + ' falta(s) em ' + d.Nome, true);
+  if (d && d.freq.status === 'estourou') toast('Passou do limite de faltas em ' + d.Nome, true);
+  if (aberto) { aberto.remove(); estDisciplina(did); }
+}
+async function estFeito(id, v) { await run('estudos.evento.salvar', { ID: id, Feito: v }, v ? 'Feito!' : ''); if (v && window.Som) Som.tocar('concluir'); recarregarEstudos(); }
+function estEvento(id) {
+  const x = (id && EST.proximos.find(y => y.ID === id)) || {};
+  form(id ? 'Editar' : 'Nova prova ou entrega', [
+    { name: 'Titulo', label: 'O quê', value: x.Titulo || '', ph: 'Prova de Cálculo, Entrega do trabalho' },
+    { name: 'Tipo', label: 'Tipo', type: 'select', value: x.Tipo || 'prova', options: [['prova', 'Prova'], ['entrega', 'Entrega'], ['aula', 'Aula'], ['evento', 'Outro']] },
+    { name: 'Data', label: 'Data', type: 'date', value: x.Data || '' },
+    { name: 'Hora', label: 'Hora', type: 'time', value: x.Hora || '' },
+    { name: 'DisciplinaID', label: 'Disciplina', type: 'select', value: x.DisciplinaID || '', options: [['', '—']].concat(EST.disciplinas.filter(d => d.Status !== 'concluida').map(d => [d.ID, d.Nome])) }
+  ], async fd => { await run('estudos.evento.salvar', Object.assign(id ? { ID: id } : {}, fd), 'Salvo'); render(); });
+}
+function estMoodle() {
+  form('Ligar o Moodle', [{ html: `<ol class="small" style="margin:0 0 12px 18px;line-height:1.6"><li>No Moodle da faculdade, abra <b>Calendário</b>.</li><li>Clique em <b>Importar ou exportar calendários</b> → <b>Exportar calendário</b>.</li><li>Escolha <b>Todos os eventos</b> e <b>Eventos recentes e próximos</b> (ou Personalizado).</li><li>Clique em <b>Obter URL do calendário</b> e cole aqui.</li></ol><p class="muted tiny" style="margin:0 0 10px">O link dá acesso só ao calendário (não à sua senha) e fica guardado na sua planilha. O Life lê todo dia, na rotina.</p>` },
+    { name: 'url', label: 'URL do calendário', ph: 'Cole o link do calendário' }],
+  async fd => { const r = await run('estudos.moodle.config', fd); toast(r && r.ok ? r.eventos + ' item(ns) lidos do Moodle · ' + r.novos + ' novo(s)' : 'Moodle desligado'); S.estTab = 'faculdade'; render(); }, '',
+  EST.moodle.ligado ? { extraBtn: `<button type="button" class="btn danger" style="margin-right:auto" onclick="this.closest('.modal-bg').remove();estMoodleDesligar()">Desligar</button>` } : undefined);
+}
+async function estMoodleDesligar() { if (!confirm('Desligar o Moodle? As provas já lidas continuam.')) return; await run('estudos.moodle.config', { url: '' }, 'Moodle desligado'); render(); }
+async function estMoodleSync() { const r = await run('estudos.moodle.sincronizar', {}); toast(r.eventos + ' item(ns) · ' + r.novos + ' novo(s) · ' + r.atualizados + ' mudaram' + (r.removidos ? ' · ' + r.removidos + ' saíram' : '')); render(); }
+async function estMoodleArquivo() {
+  const f = await escolherArquivo('.ics,text/calendar');
+  if (!f) return;
+  const texto = await lerTextoArquivo(f);
+  const r = await run('estudos.moodle.sincronizar', { texto });
+  toast(r.eventos + ' item(ns) lidos do arquivo · ' + r.novos + ' novo(s)');
+  S.estTab = 'faculdade'; render();
+}
+
+/* notas do boletim / e-mail do Moodle: lê, mostra para conferir, grava */
+function estImportarNotas() {
+  const bg = form('Notas do boletim', [
+    { html: '<p class="muted small" style="margin-top:0">Cole o texto do boletim ou do e-mail do Moodle, ou envie o PDF/print (com a IA ligada). Você confere antes de gravar.</p>' },
+    { name: 'texto', label: 'Texto', type: 'textarea', rows: 7, ph: 'Cálculo I\nAV1: 7,5\nTrabalho 8/10' },
+    { html: `<button type="button" class="btn sm" id="est-arq">${ic('upload')}Enviar PDF ou print</button><span class="muted tiny" id="est-arq-nome" style="margin-left:8px"></span>` }
+  ], async fd => {
+    const r = await run('estudos.notas.ler', Object.assign({ texto: fd.texto }, bg._arquivo ? { arquivo: bg._arquivo } : {}));
+    setTimeout(() => estConferirNotas(r.linhas), 50);
+  }, '', { okLabel: 'Ler notas' });
+  bg.querySelector('#est-arq').onclick = async () => {
+    const f = await escolherArquivo('application/pdf,image/*');
+    if (!f) return;
+    if (f.size > 8 * 1024 * 1024) { toast('Arquivo grande demais (até 8 MB).', true); return; }
+    bg._arquivo = { mime: f.type || 'application/pdf', dados: await lerBase64Arquivo(f) };
+    bg.querySelector('#est-arq-nome').textContent = f.name;
+  };
+}
+function estConferirNotas(linhas) {
+  if (!linhas || !linhas.length) { toast('Não achei notas no texto. Confira se o nome da disciplina aparece antes das notas.', true); return; }
+  const ds = EST.disciplinas.filter(d => d.Status !== 'concluida');
+  const html = `<div class="list">${linhas.map((l, i) => `<div class="item est-nota-lin" data-i="${i}"><input type="checkbox" checked style="width:20px;height:20px" aria-label="gravar">
+    <select class="inp" style="width:auto;max-width:42%">${['<option value="">— disciplina —</option>'].concat(ds.map(d => `<option value="${d.ID}" ${d.ID === l.disciplinaId ? 'selected' : ''}>${esc(d.Nome)}</option>`)).join('')}</select>
+    <input class="inp grow" value="${esc(l.avaliacao)}" aria-label="avaliação"><span class="num">${esc(String(l.nota).replace('.', ','))}/${esc(l.max)}</span></div>`).join('')}</div>
+    <p class="muted tiny">Avaliação com o mesmo nome na disciplina é atualizada; as outras são criadas.</p>`;
+  const bg = form('Conferir notas', [{ html }], async () => {
+    const sel = [...bg.querySelectorAll('.est-nota-lin')].filter(el => el.querySelector('input[type=checkbox]').checked).map(el => {
+      const l = linhas[Number(el.dataset.i)];
+      return Object.assign({}, l, { disciplinaId: el.querySelector('select').value, avaliacao: el.querySelector('input.inp').value.trim() || l.avaliacao });
+    }).filter(l => l.disciplinaId);
+    const r = await run('estudos.notas.aplicar', { linhas: sel, origem: 'boletim' });
+    toast(r.novas + ' nota(s) nova(s), ' + r.atualizadas + ' atualizada(s)');
+    S.estTab = 'faculdade'; render();
+  }, '', { wide: true, okLabel: 'Gravar notas' });
+}
+
+/* ── Cursos ── */
+function estCursos() {
+  const cs = EST.cursos;
+  return `<div class="row between wrap" style="margin-bottom:8px"><p class="muted small" style="margin:0">Cursos livres: horas, prazo e certificado. O tempo do cronômetro de foco soma aqui.</p><button class="btn pri sm" onclick="estCurso()">+ Curso</button></div>
+    <div class="card"><div class="list">${cs.length ? cs.map(c => `<div class="item"><div class="grow"><div class="row wrap"><b>${esc(c.Nome)}</b>${c.Plataforma ? `<span class="chip">${esc(c.Plataforma)}</span>` : ''}${c.Status === 'concluido' ? '<span class="chip ok">concluído</span>' : c.Prazo && c.Prazo < EST.hoje ? '<span class="chip alerta">prazo passou</span>' : ''}</div>
+      <div class="bar"><i style="width:${c.pct}%"></i></div><div class="muted tiny" style="margin-top:4px">${estNum(c.HorasFeitas || 0)} h${c.HorasTotal ? ' de ' + estNum(c.HorasTotal) + ' h · ' + c.pct + '%' : ''}${c.Prazo ? ' · até ' + dBrY(c.Prazo) : ''}${c.DocID ? ' · certificado em Documentos' : ''}</div></div>
+      ${c.Status !== 'concluido' ? `<button class="btn sm" onclick="abrirFoco('curso:${c.ID}','${esc(String(c.Nome).replace(/['\\]/g, '’'))}')" aria-label="estudar">${ic('play')}</button><button class="btn sm ghost" onclick="estHoras('${c.ID}')">+ horas</button>` : `<button class="btn sm" onclick="estCertificado('${c.ID}')">${ic('file')}Certificado</button>`}
+      <button class="btn sm ghost" onclick="estCurso('${c.ID}')" aria-label="editar">${ic('edit')}</button><button class="btn sm ghost danger" onclick="excluir('estudos.curso.excluir','${c.ID}','Apagar o curso?')" aria-label="apagar">${ic('trash')}</button></div>`).join('')
+      : `<div class="empty">${ic('trophy', 'lg')}<span>Nenhum curso. Anote os cursos livres para acompanhar as horas e não perder o prazo.</span></div>`}</div></div>`;
+}
+function estCurso(id) {
+  const c = (id && EST.cursos.find(x => x.ID === id)) || {};
+  form(id ? 'Editar curso' : 'Novo curso', [
+    { name: 'Nome', label: 'Curso', value: c.Nome || '' },
+    { name: 'Plataforma', label: 'Onde', value: c.Plataforma || '', ph: 'Udemy, Alura, Coursera, SENAI…' },
+    { name: 'Link', label: 'Link', value: c.Link || '' },
+    { name: 'HorasTotal', label: 'Carga horária (h)', type: 'dec', value: c.HorasTotal || '' },
+    { name: 'HorasFeitas', label: 'Horas feitas', type: 'dec', value: c.HorasFeitas || 0 },
+    { name: 'Prazo', label: 'Terminar até', type: 'date', value: c.Prazo || '' },
+    { name: 'Status', label: 'Situação', type: 'select', value: c.Status || 'andamento', options: [['andamento', 'Fazendo'], ['pausado', 'Pausado'], ['concluido', 'Concluído']] }
+  ], async fd => { await run('estudos.curso.salvar', Object.assign(id ? { ID: id } : {}, fd), 'Salvo'); render(); });
+}
+function estHoras(id) {
+  const c = EST.cursos.find(x => x.ID === id);
+  form('Horas em ' + c.Nome, [{ name: 'h', label: 'Quantas horas fez (fora do cronômetro)', type: 'dec', value: '1' }],
+    async fd => { const r = await run('estudos.curso.salvar', { ID: id, HorasFeitas: Math.round((Number(c.HorasFeitas || 0) + fd.h) * 100) / 100 }, 'Anotado'); if (r && r.Status === 'concluido' && window.Som) Som.tocar('concluir'); render(); });
+}
+async function estCertificado(id) {
+  const r = await run('estudos.curso.certificado', { ID: id });
+  toast(r.existia ? 'O certificado já está em Documentos' : 'Certificado criado em Documentos: anexe o PDF por lá', false, { label: 'Abrir', fn: () => go('documentos') });
+  recarregarEstudos();
+}
+
+/* ── Flashcards ── */
+function estCartoes() {
+  const c = EST.cartoes;
+  return `<div class="grid g2"><div class="card"><div class="row between"><h2>Revisão de hoje</h2><span class="chip ${c.hoje ? 'dica' : 'ok'}">${c.hoje} para revisar</span></div>
+      <p class="muted small">Cada cartão volta no dia certo: errou, volta amanhã; acertou fácil, volta em dias ou semanas.</p>
+      <div class="row wrap"><button class="btn pri" onclick="revisarCartoes()" ${c.hoje ? '' : 'disabled'}>${ic('play')}Revisar ${c.hoje ? '(' + c.hoje + ')' : ''}</button><button class="btn" onclick="estCartao()">+ Cartão</button><button class="btn" onclick="estImportarCartoes()">${ic('list')}Vários de uma vez</button></div></div>
+    <div class="card"><h2>Por disciplina</h2><div class="list">${c.porDisciplina.map(x => `<div class="item"><div class="grow"><b>${esc(x.nome)}</b><div class="muted tiny">${x.total} cartão(ões)</div></div>${x.hoje ? `<button class="btn sm" onclick="revisarCartoes('${x.id}')">Revisar ${x.hoje}</button>` : '<span class="chip ok">em dia</span>'}<button class="btn sm ghost" onclick="estListaCartoes('${x.id}')" aria-label="ver cartões">${ic('list')}</button></div>`).join('')}
+      ${c.semDisciplina ? `<div class="item"><div class="grow"><b>Sem disciplina</b><div class="muted tiny">${c.semDisciplina} cartão(ões)</div></div><button class="btn sm ghost" onclick="estListaCartoes('sem')" aria-label="ver cartões">${ic('list')}</button></div>` : ''}
+      ${!c.total ? '<div class="empty">Nenhum cartão ainda.</div>' : ''}</div></div></div>`;
+}
+const estOpDisc = () => [['', '— sem disciplina —']].concat(EST.disciplinas.filter(d => d.Status !== 'concluida').map(d => [d.ID, d.Nome]));
+function estCartao(c, depois) {
+  c = c || {};
+  form(c.ID ? 'Editar cartão' : 'Novo cartão', [
+    { name: 'Frente', label: 'Pergunta', type: 'textarea', rows: 3, value: c.Frente || '' },
+    { name: 'Verso', label: 'Resposta', type: 'textarea', rows: 3, value: c.Verso || '' },
+    { name: 'DisciplinaID', label: 'Disciplina', type: 'select', value: c.DisciplinaID || S.estDiscCartao || '', options: estOpDisc() }
+  ], async fd => {
+    S.estDiscCartao = fd.DisciplinaID;
+    await run('estudos.cartao.salvar', Object.assign(c.ID ? { ID: c.ID } : {}, fd), 'Salvo');
+    if (depois) depois(); else { await recarregarEstudos(); if (!c.ID) estCartao(); }
+  }, '', c.ID ? undefined : { okLabel: 'Salvar e próximo' });
+}
+function estImportarCartoes() {
+  form('Vários cartões', [
+    { name: 'texto', label: 'Um por linha: pergunta :: resposta', type: 'textarea', rows: 9, ph: 'Derivada de x² :: 2x\nCapital do Paraná :: Curitiba' },
+    { name: 'DisciplinaID', label: 'Disciplina', type: 'select', value: S.estDiscCartao || '', options: estOpDisc() }
+  ], async fd => { const r = await run('estudos.cartao.importar', fd); toast(r.criados + ' cartão(ões) criados'); render(); });
+}
+async function estListaCartoes(disc) {
+  const lista = await call('estudos.cartoes', { disciplina: disc });
+  const html = `<div class="list">${lista.map(c => `<div class="item"><div class="grow"><b>${esc(c.Frente)}</b><div class="muted small">${esc(c.Verso)}</div><div class="muted tiny">próxima ${c.Proxima ? dBr(c.Proxima) : 'hoje'} · intervalo ${c.Intervalo || 0} d</div></div><button type="button" class="btn sm ghost" data-ed="${c.ID}" aria-label="editar">${ic('edit')}</button><button type="button" class="btn sm ghost danger" data-del="${c.ID}" aria-label="apagar">${ic('trash')}</button></div>`).join('') || '<div class="empty">Vazio.</div>'}</div>`;
+  const bg = form('Cartões', [{ html }], async () => {}, '', { wide: true, okLabel: 'Fechar' });
+  bg.addEventListener('click', async e => {
+    const ed = e.target.closest('[data-ed]'), del = e.target.closest('[data-del]');
+    if (ed) { bg.remove(); estCartao(lista.find(c => c.ID === ed.dataset.ed), () => estListaCartoes(disc)); }
+    if (del && confirm('Apagar o cartão?')) { await run('estudos.cartao.excluir', { ID: del.dataset.del }); bg.remove(); await recarregarEstudos(); estListaCartoes(disc); }
+  });
+}
+async function revisarCartoes(disc) {
+  const fila = await call('estudos.cartoes', { revisar: true, disciplina: disc || '' });
+  if (!fila.length) { toast('Nada para revisar hoje 🎉'); return; }
+  let i = 0, virado = false, acertos = 0;
+  const bg = document.createElement('div');
+  bg.className = 'modal-bg est-rev';
+  document.body.appendChild(bg);
+  const fechar = () => { bg.remove(); document.removeEventListener('keydown', tecla); recarregarEstudos(); };
+  const desenhar = () => {
+    if (i >= fila.length) {
+      bg.innerHTML = `<div class="modal" style="text-align:center"><h2>Revisão feita!</h2><p class="muted">${fila.length} cartão(ões) · ${acertos} de primeira</p><button class="btn pri" data-fim>Fechar</button></div>`;
+      if (window.Som) Som.tocar('concluir');
+      bg.querySelector('[data-fim]').onclick = fechar;
+      return;
+    }
+    const c = fila[i];
+    bg.innerHTML = `<div class="modal est-rev-modal"><div class="row between"><span class="muted small">${i + 1} de ${fila.length}</span><button class="btn ghost sm" data-x aria-label="fechar">${ic('x')}</button></div>
+      <div class="bar"><i style="width:${i / fila.length * 100}%"></i></div>
+      <div class="est-flash ${virado ? 'virado' : ''}"><div class="lado frente">${esc(c.Frente).replace(/\n/g, '<br>')}</div><div class="lado verso">${esc(c.Verso).replace(/\n/g, '<br>')}</div></div>
+      ${virado ? `<div class="est-resp"><button class="btn" data-r="0"><b>Errei</b><small>amanhã</small></button><button class="btn" data-r="1"><b>Difícil</b><small>1</small></button><button class="btn pri" data-r="2"><b>Bom</b><small>2</small></button><button class="btn" data-r="3"><b>Fácil</b><small>3</small></button></div>`
+        : '<button class="btn pri" data-virar style="width:100%">Mostrar resposta <span class="muted tiny">(espaço)</span></button>'}</div>`;
+    bg.querySelector('[data-x]').onclick = fechar;
+    const v = bg.querySelector('[data-virar]');
+    if (v) v.onclick = virar;
+    bg.querySelectorAll('[data-r]').forEach(b => { b.onclick = () => responder(Number(b.dataset.r)); });
+  };
+  const virar = () => { virado = true; if (window.Som) Som.tocar('clique'); desenhar(); };
+  const responder = async r => {
+    const c = fila[i];
+    if (r >= 2) acertos++;
+    if (r === 0) fila.push(c);   // errou: volta no fim desta revisão também
+    i++; virado = false; desenhar();
+    try { await call('estudos.cartao.revisar', { ID: c.ID, resposta: r }); } catch (e) { toast(e.message, true); }
+  };
+  const tecla = e => {
+    if (!document.body.contains(bg)) return;
+    if (e.key === 'Escape') fechar();
+    else if (!virado && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); virar(); }
+    else if (virado && /^[0-3]$/.test(e.key)) responder(Number(e.key));
+  };
+  document.addEventListener('keydown', tecla);
+  desenhar();
+}
+
+/* ── cronômetro de foco (continua com a tela fechada: guarda o início) ── */
+const FOCO_KEY = 'life-foco';
+let focoTimer = null;
+function focoEstado() { try { return JSON.parse(localStorage.getItem(FOCO_KEY) || 'null'); } catch (e) { return null; } }
+function focoGuardar(f) { try { if (f) localStorage.setItem(FOCO_KEY, JSON.stringify(f)); else localStorage.removeItem(FOCO_KEY); } catch (e) { /* */ } }
+function focoDecorrido(f) { return (f.acumulado || 0) + (f.pausado ? 0 : (Date.now() - f.inicio) / 1000); }
+function abrirFoco(ref, titulo) {
+  const f = focoEstado();
+  if (!f && ref !== undefined) S.focoRef = ref;
+  if (!f) S.focoTitulo = titulo || '';
+  const assuntos = [['', 'Estudo livre']].concat((EST ? EST.disciplinas.filter(d => d.Status !== 'concluida') : []).map(d => ['disc:' + d.ID, d.Nome]), (EST ? EST.cursos.filter(c => c.Status !== 'concluido') : []).map(c => ['curso:' + c.ID, 'Curso: ' + c.Nome]));
+  let refSel = (f && f.ref) || S.focoRef || '';
+  if (/^ev:/.test(refSel) && EST) { const ev = EST.proximos.find(x => 'ev:' + x.ID === refSel); refSel = ev && ev.DisciplinaID ? 'disc:' + ev.DisciplinaID : ''; }
+  if (refSel === 'cartoes') refSel = '';
+  const velho = document.querySelector('.foco-bg');
+  if (velho) velho.remove();
+  const bg = document.createElement('div');
+  bg.className = 'modal-bg foco-bg';
+  bg.innerHTML = `<div class="modal foco-modal"><div class="row between"><h2 style="margin:0">Foco</h2><button class="btn ghost sm" data-x aria-label="fechar">${ic('x')}</button></div>
+    ${S.focoTitulo && !f ? `<p class="muted small" style="margin:4px 0 0">${esc(S.focoTitulo)}</p>` : ''}
+    <div class="foco-relogio"><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52" class="trilho"/><circle cx="60" cy="60" r="52" class="anel" id="foco-anel"/></svg><div class="foco-num" id="foco-num">25:00</div></div>
+    <label class="f"><span>Assunto</span><select id="foco-ref">${assuntos.map(([v, n]) => `<option value="${v}" ${v === refSel ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+    <div class="seg-btn" id="foco-dur" role="group" aria-label="duração" style="margin:6px 0 12px">${[15, 25, 50].map(m => `<button type="button" data-m="${m}" class="${((f && f.dur) || S.focoDur || 25) === m ? 'on' : ''}">${m} min</button>`).join('')}</div>
+    <div class="row" style="justify-content:center;gap:8px" id="foco-bts"></div>
+    <p class="muted tiny" style="text-align:center;margin-bottom:0">Ao terminar (10 min ou mais), conta no hábito de estudar.</p></div>`;
+  document.body.appendChild(bg);
+  bg.addEventListener('click', e => { if (e.target === bg || e.target.closest('[data-x]')) { bg.remove(); focoPilula(); } });
+  bg.querySelectorAll('#foco-dur button').forEach(b => b.onclick = () => {
+    const g = focoEstado(); const m = Number(b.dataset.m);
+    S.focoDur = m;
+    if (g) { g.dur = m; focoGuardar(g); }
+    bg.querySelectorAll('#foco-dur button').forEach(x => x.classList.toggle('on', x === b));
+    focoTique();
+  });
+  bg.querySelector('#foco-ref').onchange = e => { const g = focoEstado(); if (g) { g.ref = e.target.value; focoGuardar(g); } S.focoRef = e.target.value; };
+  focoBotoes();
+  focoTique();
+}
+function focoBotoes() {
+  const box = document.getElementById('foco-bts');
+  if (!box) return;
+  const f = focoEstado();
+  box.innerHTML = !f ? `<button class="btn pri" data-a="ini">${ic('play')}Começar</button>`
+    : `${f.pausado ? `<button class="btn pri" data-a="seg">${ic('play')}Continuar</button>` : `<button class="btn" data-a="pausa">${ic('pause')}Pausar</button>`}<button class="btn" data-a="fim">${ic('check')}Terminar e salvar</button><button class="btn ghost danger" data-a="cancel">Descartar</button>`;
+  box.querySelectorAll('[data-a]').forEach(b => b.onclick = () => focoAcao(b.dataset.a));
+}
+async function focoAcao(a) {
+  let f = focoEstado();
+  if (a === 'ini') {
+    const ref = (document.getElementById('foco-ref') || {}).value || '';
+    const agora = new Date();
+    f = { inicio: Date.now(), acumulado: 0, pausado: false, dur: S.focoDur || 25, ref, hora: String(agora.getHours()).padStart(2, '0') + ':' + String(agora.getMinutes()).padStart(2, '0'), avisou: false };
+    focoGuardar(f);
+    if (window.Som) Som.tocar('abrir');
+    if (window.Notification && Notification.permission === 'default') { try { Notification.requestPermission(); } catch (e) { /* */ } }
+  } else if (a === 'pausa' && f) { f.acumulado = focoDecorrido(f); f.pausado = true; focoGuardar(f); }
+  else if (a === 'seg' && f) { f.inicio = Date.now(); f.pausado = false; focoGuardar(f); }
+  else if (a === 'cancel' && f) { if (!confirm('Descartar esta sessão?')) return; focoGuardar(null); }
+  else if (a === 'fim' && f) {
+    const min = Math.round(focoDecorrido(f) / 60);
+    focoGuardar(null);
+    if (min >= 1) {
+      const ref = f.ref || '';
+      const r = await run('estudos.foco', { Minutos: min, Inicio: f.hora, DisciplinaID: /^disc:/.test(ref) ? ref.slice(5) : '', CursoID: /^curso:/.test(ref) ? ref.slice(6) : '' });
+      if (window.Som) Som.tocar('concluir');
+      toast(estDur(min) + ' de foco salvos' + (r && r.habito ? ' · hábito “' + r.habito + '” marcado' : ''));
+    } else toast('Sessão curta demais, não salvei.');
+    const bg = document.querySelector('.foco-bg');
+    if (bg) bg.remove();
+    focoPilula();
+    if (S.view === 'estudos') recarregarEstudos();
+    return;
+  }
+  focoBotoes();
+  focoTique();
+}
+function focoTique() {
+  clearInterval(focoTimer);
+  const f = focoEstado();
+  const pinta = () => {
+    const g = focoEstado();
+    const dur = ((g && g.dur) || S.focoDur || 25) * 60;
+    const dec = g ? focoDecorrido(g) : 0;
+    const resta = Math.max(0, dur - dec), mm = Math.floor(resta / 60), ss = Math.floor(resta % 60);
+    const txt = String(mm).padStart(2, '0') + ':' + String(ss).padStart(2, '0');
+    const num = document.getElementById('foco-num');
+    if (num) num.textContent = txt;
+    const anel = document.getElementById('foco-anel');
+    if (anel) { const c = 2 * Math.PI * 52; anel.style.strokeDasharray = c; anel.style.strokeDashoffset = c * (1 - Math.min(1, dec / dur)); }
+    const pil = document.querySelector('.foco-pilula b');
+    if (pil) pil.textContent = g && g.pausado ? 'pausado' : txt;
+    if (g && !g.pausado && resta <= 0 && !g.avisou) {
+      g.avisou = true; focoGuardar(g);
+      if (window.Som) Som.tocar('concluir');
+      if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+      try { if (window.Notification && Notification.permission === 'granted') new Notification('Life · foco', { body: 'Tempo! Salve a sessão e faça uma pausa.' }); } catch (e) { /* */ }
+      toast('Tempo de foco completo! Salve a sessão.');
+    }
+  };
+  pinta();
+  if (f && !f.pausado) focoTimer = setInterval(pinta, 500);
+}
+function focoPilula() {
+  const f = focoEstado();
+  let p = document.querySelector('.foco-pilula');
+  if (!f || document.querySelector('.foco-bg')) { if (p) p.remove(); if (!f) clearInterval(focoTimer); return; }
+  if (!p) {
+    p = document.createElement('button');
+    p.className = 'foco-pilula';
+    p.onclick = () => abrirFoco();
+    document.body.appendChild(p);
+  }
+  p.innerHTML = `${ic('clock')}<b>…</b>`;
+  focoTique();
+}
+document.addEventListener('DOMContentLoaded', () => setTimeout(focoPilula, 1500));
+</script>

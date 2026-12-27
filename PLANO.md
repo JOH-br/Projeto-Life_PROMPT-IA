@@ -53,22 +53,23 @@ Regras de sempre: núcleo puro testado em Node; nada de dado real nos arquivos; 
 
 ## 3. Estudos
 ### 3.1 Faculdade (Moodle)
-- [ ] Disciplinas, professor, horário, sala/link
-- [ ] Calendário do Moodle por link iCal (exportar calendário) → provas e entregas na Agenda, sem senha
-- [ ] Notas por avaliação com peso; média atual e "quanto preciso na próxima para passar"
-- [ ] Frequência com aviso perto do limite de faltas
-- [ ] Notas vindas de e-mail do Moodle ou importação do boletim (PDF/print → IA)
+- [x] Disciplinas, professor, horário, sala/link
+- [x] Calendário do Moodle por link iCal (exportar calendário) → provas e entregas na Agenda, sem senha
+- [x] Notas por avaliação com peso; média atual e "quanto preciso na próxima para passar"
+- [x] Frequência com aviso perto do limite de faltas
+- [x] Notas vindas de e-mail do Moodle ou importação do boletim (PDF/print → IA) — feito: colar texto/e-mail ou enviar PDF/print; leitura automática do Gmail entra com o bloco 4 (mesma permissão)
 ### 3.2 Cursos livres
-- [ ] Curso com progresso, horas, prazo e certificado (anexo em Documentos)
+- [x] Curso com progresso, horas, prazo e certificado (anexo em Documentos)
 ### 3.3 Recomendações de estudo
-- [ ] Plano semanal que respeita jornada e turno da noite
-- [ ] Revisão espaçada (flashcards com repetição no dia certo)
-- [ ] Cronômetro de foco que conta como hábito
-- [ ] IA sugere o que revisar a partir das notas baixas e das entregas próximas
+- [x] Plano semanal que respeita jornada e turno da noite
+- [x] Revisão espaçada (flashcards com repetição no dia certo)
+- [x] Cronômetro de foco que conta como hábito
+- [x] IA sugere o que revisar a partir das notas baixas e das entregas próximas
 
 ## 4. Bancos (só leitura, sem custo)
 - [ ] Android: ler notificações do banco ("compra aprovada R$ X em Y") e lançar como gasto (permissão ligada pelo usuário)
 - [ ] Servidor: ler e-mails de compra/Pix do Gmail e lançar (com conferência)
+- [ ] Gmail: ler também os e-mails de nota do Moodle e mandar para "Conferir notas" (Estudos)
 - [ ] Pasta do Drive: OFX colocado lá é importado sozinho
 - [ ] Evitar duplicata entre notificação, e-mail e extrato
 

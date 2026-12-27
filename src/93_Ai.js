@@ -14,7 +14,8 @@ const AI_MODELOS = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-flash-l
 const Ai = {
   chave() { return PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY'); },
 
-  chamar(sistema, texto, maxTokens) {
+  /** anexo opcional {mime, dados (base64)}: PDF ou imagem lidos junto com o texto. */
+  chamar(sistema, texto, maxTokens, anexo) {
     const props = PropertiesService.getScriptProperties();
     const key = Ai.chave();
     const okAntes = props.getProperty('GEMINI_MODEL_OK');
@@ -22,7 +23,7 @@ const Ai = {
     const ruins = {};
     const body = {
       systemInstruction: { parts: [{ text: sistema }] },
-      contents: [{ role: 'user', parts: [{ text: texto }] }],
+      contents: [{ role: 'user', parts: [{ text: texto }].concat(anexo && anexo.dados ? [{ inlineData: { mimeType: anexo.mime || 'application/pdf', data: String(anexo.dados).replace(/^data:[^,]*,/, '') } }] : []) }],
       generationConfig: { temperature: 0.4, maxOutputTokens: maxTokens || 1400 }
     };
     let erro = '';

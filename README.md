@@ -1,6 +1,6 @@
 # Projeto Life · PROMPT IA
 
-Um lugar só para controlar a vida: dinheiro, salário e benefícios, investimentos, análise de mercado, planos (como comprar um apê), ideias com feedback, metas, hábitos, saúde, tarefas, compras, agenda, documentos e notas. Tudo com dicas e alertas tirados dos seus próprios dados.
+Um lugar só para controlar a vida: dinheiro, salário e benefícios, investimentos, análise de mercado, planos (como comprar um apê), ideias com feedback, metas, hábitos, saúde, tarefas, estudos, compras, agenda, documentos e notas. Tudo com dicas e alertas tirados dos seus próprios dados.
 
 Roda no **Google Apps Script** (web app pessoal, abre no celular e no PC) com uma **planilha do Google** como banco. Custo zero, sem servidor.
 
@@ -100,6 +100,16 @@ Projeto pessoal feito com **engenharia de prompt**: o código foi escrito em par
 - Cada avaliação traz alertas, perguntas para pensar e próximos passos.
 - **Feedback escrito da IA** (Gemini) quando a chave está configurada.
 - **Virar plano**: a ideia aprovada vira uma meta (com o custo e um prazo pela sua sobra), uma tarefa e os passos como subtarefas (escritos pela IA, se ligada).
+
+### 🎓 Estudos
+
+- **Faculdade**: disciplinas com professor, dias, horário, sala ou link; **notas com peso** (qualquer escala), média atual, o que já está garantido e **quanto precisa no que falta** para passar; **faltas** com o limite (75% de presença por padrão) e aviso quando está perto.
+- **Moodle sem senha**: cole o link de *Exportar calendário* e as provas, entregas e aulas entram sozinhas na Agenda (todo dia, na rotina), já ligadas à disciplina; prova adiada ou cancelada se ajusta. Também aceita o arquivo .ics.
+- **Notas do boletim**: cole o texto do boletim ou do e-mail, ou envie o PDF/print (com a IA); você confere antes de gravar.
+- **Cursos livres** com horas, prazo e progresso; concluído, o certificado vira um item em Documentos (com anexo).
+- **Flashcards** com revisão espaçada (errei / difícil / bom / fácil), cartão que vira, teclado e vários de uma vez (`pergunta :: resposta`).
+- **Cronômetro de foco** (15/25/50 min) que continua com a tela fechada, soma as horas no curso e marca o hábito *Estudar*.
+- **Semana de estudo**: blocos nos horários livres, fora do turno (lido das batidas do ponto, inclusive o turno da noite), do trajeto, do sono depois do turno e das aulas; o que tem prova ou entrega perto, nota baixa ou flashcards vencidos vem primeiro. **Sugestões da IA** sobre o que revisar e como.
 
 ### 🎯 Metas · ❤️ Hábitos & saúde · ✅ Tarefas · 🛒 Compras · 📅 Agenda · 📄 Documentos · 📝 Notas · 🤖 Assistente
 - **Metas** com prazo e ritmo (no ritmo, atrás, atrasada). Podem se atualizar sozinhas pelo saldo, pela carteira, pelo FGTS ou pelo patrimônio. **Revisão do mês** guiada (metas + 4 perguntas), salva como nota; o Início lembra no fim do mês.
@@ -205,6 +215,7 @@ Projeto-Life_PROMPT-IA/
 │   ├── ui_planos.html   Planos e Ideias
 │   ├── ui_vida.html     Metas, Hábitos, Tarefas, Compras, Agenda, Documentos, Notas, Assistente, Módulos
 │   ├── ui_quadro.html   quadro (Kanban) das tarefas e projetos
+│   ├── ui_estudos.html  estudos: semana, faculdade, cursos, flashcards e foco
 │   ├── ui_extras.html   telas das funções novas (extrato, cartões, orçamento, HE, IR, comparar, revisão…)
 │   ├── ui_casa.html     mapa da casa, inventário, carro, guarda-roupa, livros, lugares e viagens
 │   ├── ui_casa3d.html   a casa em 3D (Three.js): ver de cima e andar dentro (mouse, toque, controle)
@@ -239,6 +250,7 @@ Por isso o mesmo código roda no Apps Script, nos testes em Node, no navegador (
 - investimentos e mercado: `INV_Ativos`, `INV_Movimentos`, `INV_Snapshots`, `MKT_Watchlist`, `MKT_Alertas`, `MKT_Eventos`;
 - planos e ideias: `PLAN_Planos`, `IDEIAS`;
 - vida: `METAS`, `HAB_Habitos`, `HAB_Registros`, `SAU_Medidas`, `DOC_Itens`, `NOTAS`, `LIFE_Itens` (tarefas, compras, remédios, consultas), `COMP_Precos`, `QUADRO_Colunas`, `PROJETOS`;
+- estudos: `EST_Disciplinas`, `EST_Avaliacoes`, `EST_Faltas`, `EST_Eventos` (Moodle e manuais), `EST_Cursos`, `EST_Cartoes`, `EST_Sessoes`;
 - casa: `CASA_Locais` (cômodos e móveis do mapa), `CASA_Itens`, `CASA_Eventos` (abriu, acabou, entrou), `ROUPAS`, `LIVROS`, `LUGARES`, `VIAGENS`, `FOTOS` (miniaturas);
 - `AI_Log`;
 - sincronização: toda tabela tem `SyncEm` (quando e de qual aparelho veio a edição) e `SyncSeq` (ordem no servidor); `SYNC_Excluidos` guarda as exclusões por 60 dias.
@@ -252,7 +264,7 @@ As colunas estão em [`src/01_Schema.js`](src/01_Schema.js) e são lidas pelo no
 ### Desenvolver no PC
 ```bash
 cd Projeto-Life_PROMPT-IA
-npm test              # 126 testes: salário, impostos, benefícios, quant, carteira, crédito, extrato, cartão, IR, casa, casa 3D, quadro, look, rodízio, viagens, sincronização, login, comandos…
+npm test              # 134 testes: salário, impostos, benefícios, quant, carteira, crédito, extrato, cartão, IR, casa, casa 3D, quadro, estudos (notas, Moodle, turno da noite), look, rodízio, viagens, sincronização, login, comandos…
 npm run importar      # converte uma planilha de folha (.xlsx) num backup do Life em dados/
 npm run importar:contas  # converte uma planilha de contas (.xlsx) num backup em dados/ (modo mesclar)
 npm run preview       # gera dist/preview.html: abra no navegador

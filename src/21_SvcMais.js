@@ -332,6 +332,7 @@ Object.assign(Svc, {
     Db.all('DOC_Itens').map(d => Vida.documento(d, Db.today())).filter(d => d.status === 'vence logo' && (d.dias === U.num(d.AvisoDias || 30) || d.dias === 7 || d.dias === 1))
       .forEach(d => Svc.alertar('DOC', 'atencao', d.Nome + ' vence em ' + d.dias + ' dia(s)', 'Validade ' + d.Validade.split('-').reverse().join('/') + '.'));
     try { out.casa = Svc.listaCasa(); } catch (e) { out.casa = { erro: e.message }; }
+    if (Db.cfg('moodleIcal', '')) { try { out.moodle = Svc.moodleSincronizar(); } catch (e) { out.moodle = { erro: e.message }; } }
     Db.setCfg('rotinaUltima', out);
     return out;
   },
@@ -595,6 +596,13 @@ Object.assign(Svc, {
     Svc.documentos().filter(d => d.Validade).forEach(d => itens.push({ data: d.Validade, tipo: 'documento', icone: '📄', titulo: 'Vence: ' + d.Nome }));
     Db.all('LIFE_Itens').filter(i => i.Modulo === 'consulta' && !i.Feito && i.Data).forEach(i => itens.push({ data: i.Data, hora: i.Hora || '', tipo: 'consulta', icone: '🩺', titulo: i.Titulo, detalhe: i.Detalhe || '' }));
     Db.all('LIFE_Itens').filter(i => i.Modulo === 'remedio' && i.Data && !i.Feito).forEach(i => itens.push({ data: i.Data, tipo: 'remedio', icone: '💊', titulo: 'Fim do tratamento: ' + i.Titulo }));
+    // faculdade: provas, entregas e aulas do Moodle (ou lançadas à mão) e avaliações com data e sem nota
+    try {
+      const disc = {}; Db.all('EST_Disciplinas').forEach(d => { disc[d.ID] = d.Nome; });
+      const ICONE_EST = { prova: '📝', entrega: '📤', aula: '🎓', evento: '🎓' };
+      Db.all('EST_Eventos').filter(e => !e.Feito && e.Data).forEach(e => itens.push({ data: e.Data, hora: e.Hora || '', tipo: 'estudo', icone: ICONE_EST[e.Tipo] || '🎓', titulo: e.Titulo, detalhe: disc[e.DisciplinaID] || e.Curso || '' }));
+      Db.all('EST_Avaliacoes').filter(a => a.Data && !Estudos.temNota(a)).forEach(a => itens.push({ data: a.Data, tipo: 'estudo', icone: '📝', titulo: a.Nome + (disc[a.DisciplinaID] ? ' · ' + disc[a.DisciplinaID] : ''), detalhe: 'avaliação' }));
+    } catch (e) { /* sem estudos */ }
     Db.all('METAS').filter(m => m.Prazo).forEach(m => itens.push({ data: m.Prazo, tipo: 'meta', icone: '🎯', titulo: 'Prazo da meta: ' + m.Titulo }));
     Svc.feriasRegistradas().forEach(f => { itens.push({ data: f.Inicio, tipo: 'ferias', icone: '🏖️', titulo: 'Início das férias (' + f.Dias + ' dias)' }); itens.push({ data: U.addDays(f.Inicio, U.num(f.Dias)), tipo: 'ferias', icone: '🏢', titulo: 'Volta das férias' }); });
     // salário/vale previstos ainda não lançados em Receitas

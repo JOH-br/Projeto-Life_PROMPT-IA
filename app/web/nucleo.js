@@ -21,9 +21,9 @@ var lote = null;
 /** Só no servidor (o núcleo do aparelho não tem IA, Google, Telegram nem a rotina). */
 var REMOTAS = new Set(['ia.perguntar', 'ideias.ia', 'ideias.plano', 'viagens.roteiro', 'mkt.noticias.ia', 'mkt.rotina',
   'rotina.executar', 'rotina.instalar', 'rotina.status', 'matinal.status', 'matinal.instalar', 'assistente.matinal',
-  'telegram.status', 'telegram.config', 'telegram.testar', 'agenda.evento', 'docs.anexar', 'docs.anexo.remover']);
+  'telegram.status', 'telegram.config', 'telegram.testar', 'agenda.evento', 'docs.anexar', 'docs.anexo.remover', 'estudos.ia']);
 /** Melhor no servidor (traz o Google Agenda), mas funciona sem ele. */
-var PREFERE_REMOTO = new Set(['agenda']);
+var PREFERE_REMOTO = new Set(['agenda', 'estudos.notas.ler']);
 
 function conectado() { return !!(CONF.url && CONF.token); }
 function online() { return typeof navigator === 'undefined' || navigator.onLine !== false; }
