@@ -1,0 +1,136 @@
+<style>
+  .srv-status { display: flex; gap: 14px; align-items: center; }
+  .srv-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--muted); flex: none; box-shadow: 0 0 0 4px color-mix(in srgb, var(--muted) 18%, transparent); }
+  .srv-dot.ok { background: var(--green); box-shadow: 0 0 0 4px var(--green-soft); }
+  .srv-dot.erro { background: var(--red); box-shadow: 0 0 0 4px var(--red-soft); }
+  .srv-dot.vai { background: var(--brand); animation: srvPulsa 1s ease-in-out infinite; }
+  @keyframes srvPulsa { 50% { opacity: .35; } }
+  .srv-passos { counter-reset: p; padding: 0; margin: 8px 0 0; list-style: none; }
+  .srv-passos li { counter-increment: p; position: relative; padding: 0 0 10px 30px; }
+  .srv-passos li::before { content: counter(p); position: absolute; left: 0; top: 0; width: 20px; height: 20px; border-radius: 50%; background: var(--brand-soft); color: var(--brand); font: 700 12px var(--font); display: grid; place-items: center; }
+  .srv-escolha { display: grid; gap: 10px; margin-top: 12px; }
+  .srv-escolha button { display: block; width: 100%; height: auto; text-align: left; padding: 14px; border-radius: var(--r-md); white-space: normal; }
+  .srv-escolha b { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; }
+  .srv-escolha span { display: block; font-weight: 400; }
+</style>
+<script>
+/* ═══════════════ APP NO PC E NO CELULAR: servidor e sincronização (só no build do app) ═══════════════ */
+NAV.push({ id: 'servidor', ic: 'cloud', nome: 'Servidor & sincronização' });
+
+function srvQuando(iso) {
+  if (!iso) return 'nunca';
+  const s = Math.round((Date.now() - new Date(iso).getTime()) / 1000);
+  if (s < 60) return 'agora há pouco';
+  if (s < 3600) return 'há ' + Math.round(s / 60) + ' min';
+  if (s < 86400) return 'há ' + Math.round(s / 3600) + ' h';
+  return new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+}
+async function srvApp(acao, p) {
+  const r = await LifeLocal.call(acao, p || {});
+  if (!r.ok) throw new Error(r.erro);
+  return r.data;
+}
+
+VIEWS.servidor = async function () {
+  const e = await srvApp('app.estado');
+  const cls = e.sincronizando ? 'vai' : e.erro ? 'erro' : e.conectado ? 'ok' : '';
+  $('#main').innerHTML = `<h1>Servidor & sincronização</h1><p class="sub">Os seus dados ficam neste aparelho (funciona sem internet) e no seu servidor do Apps Script, que também roda a rotina diária sozinho.</p>
+    <div class="grid g2">
+      <div class="card"><div class="srv-status"><span class="srv-dot ${cls}"></span><div style="min-width:0">
+        <b>${e.conectado ? 'Conectado ao seu servidor' : 'Só neste aparelho'}</b>
+        <div class="muted small">${e.conectado ? (e.sincronizando ? 'Sincronizando…' : 'Última sincronização: ' + srvQuando(e.ultimo)) : 'Nada vai para a nuvem até você conectar.'}${e.pendentes ? ' · ' + e.pendentes + ' alteração(ões) para enviar' : ''}${!e.online ? ' · sem internet' : ''}</div></div></div>
+        ${e.erro ? `<div class="tip"><span class="chip alerta">Atenção</span><div><p>${esc(e.erro)}</p></div></div>` : ''}
+        <div class="row wrap" style="margin-top:14px">${e.conectado
+          ? `<button class="btn pri" onclick="srvSincronizar()">${ic('refresh')}Sincronizar agora</button><button class="btn" onclick="srvDesconectar()">Desconectar</button>`
+          : `<button class="btn pri" onclick="srvConectar()">${ic('link')}Conectar ao meu servidor</button>`}</div>
+        <p class="tiny muted" style="margin-top:12px">Este aparelho: <b>${esc(e.nome || '')}</b> <a style="cursor:pointer" onclick="srvRenomear()">mudar nome</a> · banco: ${esc(LifeApp.armazem)}</p></div>
+      <div class="card" id="srv-aparelhos"><h2>${ic('phone')} Aparelhos conectados</h2><div class="muted small">${e.conectado ? 'Carregando…' : 'Conecte para ver e desconectar os outros aparelhos.'}</div></div>
+      <div class="card"><h2>${ic('cloud')} Como funciona</h2><ul class="srv-passos">
+        <li>Tudo o que você faz grava na hora <b>neste aparelho</b>, com ou sem internet.</li>
+        <li>Com internet, as mudanças vão para o seu servidor e voltam com as dos outros aparelhos. Se duas pessoas mudarem a mesma coisa, vale a mudança mais recente.</li>
+        <li>O servidor roda sozinho a rotina diária (contas, cotações, alertas), o resumo da manhã e o Telegram, mesmo com os apps fechados.</li>
+        <li>Cotações, clima, IA e Google Agenda passam pelo seu servidor: o aparelho não guarda chave de nada.</li></ul></div>
+      <div class="card"><h2>${ic('sparkles')} Não tem servidor ainda?</h2><p class="small">O servidor é uma cópia do Life no Apps Script da sua conta Google (grátis). Em breve o app cria sozinho; por enquanto:</p>
+        <ul class="srv-passos"><li>Abra o projeto do Life no Apps Script e rode <code>setupLife</code>.</li><li>Implantar → Nova implantação → App da Web, executar como <b>você</b>, acesso <b>Qualquer pessoa</b>.</li><li>Copie o link que termina em <code>/exec</code> e use em “Conectar ao meu servidor”.</li></ul></div>
+    </div>`;
+  if (e.conectado) srvPintarAparelhos();
+};
+async function srvPintarAparelhos() {
+  const el = $('#srv-aparelhos');
+  try {
+    const d = await srvApp('app.aparelhos');
+    const eu = (LifeApp.estado || {}).aparelho;
+    el.innerHTML = `<h2>${ic('phone')} Aparelhos conectados</h2><div class="list">${d.aparelhos.map(a => `<div class="item"><div><b>${esc(a.nome)}</b>${a.id === eu ? ' <span class="chip dica">este</span>' : ''}<div class="tiny muted">${esc(a.tipo || '')} · conectado ${srvQuando(a.criadoEm)}${a.visto ? ' · visto ' + srvQuando(a.visto) : ''}</div></div>
+      ${a.id === eu ? '' : `<button class="btn sm ghost danger" onclick='srvRevogar(${JSON.stringify(a.id)}, ${JSON.stringify(a.nome)})'>Desconectar</button>`}</div>`).join('')}</div>`;
+  } catch (er) { el.innerHTML = `<h2>${ic('phone')} Aparelhos conectados</h2><p class="small muted">${esc(er.message)}</p>`; }
+}
+async function srvRevogar(id, nome) {
+  if (!confirm('Desconectar ' + nome + '? Ele para de sincronizar até entrar de novo com um código.')) return;
+  try { await srvApp('app.revogar', { id }); toast('Desconectado'); srvPintarAparelhos(); } catch (e) { toast(e.message, true); }
+}
+async function srvSincronizar() {
+  const e = await srvApp('app.sincronizar');
+  if (e.erro) toast(e.erro, true); else toast('Sincronizado');
+  if (S.view === 'servidor') render();
+}
+async function srvDesconectar() {
+  if (!confirm('Desconectar este aparelho do servidor? Os dados ficam aqui; só param de sincronizar.')) return;
+  await srvApp('app.desconectar');
+  render();
+}
+function srvRenomear() {
+  form('Nome deste aparelho', [{ name: 'nome', label: 'Como ele aparece na lista de aparelhos', value: (LifeApp.estado || {}).nome || '' }],
+    async fd => { await srvApp('app.nome', fd); render(); });
+}
+
+/** Assistente de conexão: link do servidor → código no e-mail → juntar ou substituir. */
+async function srvConectar() {
+  const temDados = !!(await LifeLocal.call('notas.listar', {})).data?.length || !!((await LifeLocal.call('contas.listar', {})).data || []).length;
+  const bg = modal('Conectar ao meu servidor', `
+    <form data-p1><label class="f"><span>Link do web app (termina em /exec)</span><input name="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" required></label>
+      <label class="f"><span>Nome deste aparelho</span><input name="nome" value="${esc((LifeApp.estado || {}).nome || '')}"></label>
+      <div class="row" style="justify-content:flex-end"><button class="btn pri">Enviar código para o meu e-mail</button></div></form>
+    <form data-p2 hidden><p class="small" data-para></p>
+      <label class="f"><span>Código de 6 dígitos</span><input name="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label>
+      ${temDados ? `<label class="f"><span>Este aparelho já tem dados</span><select name="modo"><option value="juntar">Juntar com o servidor (nada se perde; vale a mudança mais recente)</option><option value="substituir">Usar só os dados do servidor (apaga os deste aparelho)</option></select></label>` : ''}
+      <div class="row" style="justify-content:flex-end"><button type="button" class="btn ghost" data-voltar>Voltar</button><button class="btn pri">Conectar</button></div></form>
+    <p class="small" data-msg></p>`);
+  const p1 = bg.querySelector('[data-p1]'), p2 = bg.querySelector('[data-p2]'), msg = t => { bg.querySelector('[data-msg]').textContent = t || ''; };
+  let url = '', nome = '';
+  p1.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const b = p1.querySelector('button'); b.classList.add('is-loading'); msg('');
+    url = p1.elements.url.value.trim(); nome = p1.elements.nome.value.trim();
+    try {
+      await srvApp('app.ping', { url });
+      const r = await srvApp('app.codigo', { url, nome });
+      bg.querySelector('[data-para]').textContent = 'Enviamos um código para ' + r.para + ' (vale 10 minutos).';
+      p1.hidden = true; p2.hidden = false; p2.elements.codigo.focus();
+    } catch (e) { msg(e.message); } finally { b.classList.remove('is-loading'); }
+  });
+  bg.querySelector('[data-voltar]').addEventListener('click', () => { p2.hidden = true; p1.hidden = false; msg(''); });
+  p2.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const b = p2.querySelector('button.pri'); b.classList.add('is-loading'); msg('');
+    try {
+      const e = await srvApp('app.parear', { url, nome, codigo: p2.elements.codigo.value, modo: p2.elements.modo ? p2.elements.modo.value : 'juntar', tipo: LifeApp.plataforma });
+      bg.remove();
+      toast(e.erro ? 'Conectado, mas a primeira sincronização falhou: ' + e.erro : 'Conectado e sincronizado', !!e.erro);
+      limparCache(); render();
+    } catch (e) { msg(e.message); } finally { b.classList.remove('is-loading'); }
+  });
+}
+
+/** Primeira abertura: conectar ou usar só aqui. */
+function srvBoasVindas() {
+  if (LifeApp.boasVindas || (LifeApp.estado && LifeApp.estado.conectado)) return;
+  LifeApp.boasVindas = 1; LifeApp.guardar('boasVindas', 1);
+  const bg = modal('Bem-vindo ao Life', `<p class="small">Tudo fica guardado neste aparelho e funciona sem internet. Para ter os mesmos dados no PC e no celular, e a rotina diária rodando sozinha, conecte ao seu servidor.</p>
+    <div class="srv-escolha"><button class="btn" data-c><b>${ic('link')} Conectar ao meu servidor</b><span class="small muted">Já tenho o Life no Apps Script</span></button>
+    <button class="btn" data-s><b>${ic('phone')} Usar só neste aparelho</b><span class="small muted">Dá para conectar depois em Sistema → Servidor & sincronização</span></button></div>`);
+  bg.querySelector('[data-c]').addEventListener('click', () => { bg.remove(); srvConectar(); });
+  bg.querySelector('[data-s]').addEventListener('click', () => bg.remove());
+}
+document.addEventListener('life-estado', () => { if (S.view === 'servidor' && !ocupado() && !srvBoasVindas.pintando) { srvBoasVindas.pintando = true; render().finally(() => { srvBoasVindas.pintando = false; }); } });
+setTimeout(srvBoasVindas, 2500);
+</script>

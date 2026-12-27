@@ -133,7 +133,7 @@ Object.assign(Svc, {
       const ex = existentes[l.comp];
       if (ex) {
         if (!pagas[ex.ID] && (ex.Valor !== reg.Valor || ex.Vencimento !== reg.Vencimento || ex.Parcela !== reg.Parcela || ex.Descricao !== reg.Descricao)) { Db.update('FIN_Contas', ex.ID, reg); n++; }
-      } else { Db.insert('FIN_Contas', Object.assign(reg, { RecorrenciaID: recId, Obs: TIPOS_CONTRATO[c.Tipo] || '' })); n++; }
+      } else { Db.insert('FIN_Contas', Object.assign(reg, { ID: 'r:' + recId + ':' + l.comp, RecorrenciaID: recId, Obs: TIPOS_CONTRATO[c.Tipo] || '' })); n++; }
     });
     // prazo encurtou (amortização): somem as parcelas que deixaram de existir
     Object.keys(existentes).forEach(comp => {

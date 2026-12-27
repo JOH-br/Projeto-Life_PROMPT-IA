@@ -29,7 +29,7 @@ Object.assign(Svc, {
     const origem = 'FER:' + f.ID;
     const ex = Db.all('FIN_Receitas').find(r => r.Origem === origem);
     const rec = { Descricao: 'Férias ' + sim.inicio.split('-').reverse().slice(0, 2).join('/') + ' (' + sim.dias + 'd' + (sim.abonoDias ? ' + ' + sim.abonoDias + ' vendidos' : '') + ')', Tipo: 'Salário', Previsto: sim.liquido, Data: sim.dataPagamento, Competencia: U.comp(sim.dataPagamento) };
-    if (ex) Db.update('FIN_Receitas', ex.ID, rec); else Db.insert('FIN_Receitas', Object.assign({ Recebido: 0, Origem: origem, RecebidoEm: '' }, rec));
+    if (ex) Db.update('FIN_Receitas', ex.ID, rec); else Db.insert('FIN_Receitas', Object.assign({ ID: 'o:' + origem, Recebido: 0, Origem: origem, RecebidoEm: '' }, rec));
     return { ferias: f, simulacao: sim };
   },
 
@@ -47,7 +47,7 @@ Object.assign(Svc, {
     return [['13:' + ano + ':1', '13º ' + ano + ' — 1ª parcela', d.primeira.valor, d.primeira.data], ['13:' + ano + ':2', '13º ' + ano + ' — 2ª parcela', d.segunda.valor, d.segunda.data]].map(([origem, desc, v, data]) => {
       const ex = todas.find(r => r.Origem === origem);
       const reg = { Descricao: desc, Tipo: 'Salário', Previsto: v, Data: data, Competencia: U.comp(data) };
-      return ex ? Db.update('FIN_Receitas', ex.ID, reg) : Db.insert('FIN_Receitas', Object.assign({ Recebido: 0, Origem: origem, RecebidoEm: '' }, reg));
+      return ex ? Db.update('FIN_Receitas', ex.ID, reg) : Db.insert('FIN_Receitas', Object.assign({ ID: 'o:' + origem, Recebido: 0, Origem: origem, RecebidoEm: '' }, reg));
     });
   },
 

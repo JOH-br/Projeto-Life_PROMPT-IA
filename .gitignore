@@ -15,3 +15,18 @@
 *.xls
 *.csv
 *.json.bak
+
+# app do PC e do celular (Tauri): só o código; o build sai no GitHub Actions
+!/app/
+!/.github/
+/app/node_modules/
+/app/dist/
+/app/package-lock.json
+/app/src-tauri/target/
+/app/src-tauri/gen/
+/app/src-tauri/icons/
+/app/src-tauri/Cargo.lock
+*.p12
+*.jks
+*.keystore
+*.pem

@@ -50,7 +50,7 @@ const Svc = {
     const desde = U.comp(hoje);
     const ate = U.addMonths(desde, Svc.config().horizonteMeses - 1);
     const novas = Finance.gerarOcorrencias(Db.all('FIN_Recorrencias'), Db.all('FIN_Contas'), desde, ate);
-    novas.forEach(c => Db.insert('FIN_Contas', c));
+    novas.forEach(c => Db.insert('FIN_Contas', Object.assign({ ID: c.RecorrenciaID ? 'r:' + c.RecorrenciaID + ':' + c.Competencia : undefined }, c)));
     if (Svc.sincronizarContratos) Svc.sincronizarContratos();
     return novas.length;
   },
@@ -389,7 +389,7 @@ const Svc = {
     return itens.map(it => {
       const ex = todas.find(r => r.Origem === it.origem);
       const reg = { Descricao: it.Descricao, Tipo: it.Tipo, Previsto: it.Previsto, Data: it.Data, Competencia: U.comp(it.Data) };
-      return ex ? Db.update('FIN_Receitas', ex.ID, reg) : Db.insert('FIN_Receitas', Object.assign({ Recebido: 0, Origem: it.origem, RecebidoEm: '' }, reg));
+      return ex ? Db.update('FIN_Receitas', ex.ID, reg) : Db.insert('FIN_Receitas', Object.assign({ ID: 'o:' + it.origem, Recebido: 0, Origem: it.origem, RecebidoEm: '' }, reg));
     });
   },
 

@@ -60,12 +60,22 @@ const SCHEMA = {
   COMP_Precos: 'ID:t Item:t Chave:t Preco:n Data:d Local:t CriadoEm:t',
 
   // ── Assistente ──────────────────────────────────────────────
-  AI_Log: 'ID:t DataHora:t Pergunta:t Resposta:t'
+  AI_Log: 'ID:t DataHora:t Pergunta:t Resposta:t',
+
+  // ── Sincronização com os aparelhos (27_Sync.js) ─────────────
+  SYNC_Excluidos: 'ID:t Tabela:t Linha:t'
 };
+
+/**
+ * Toda tabela ganha duas colunas de sincronização:
+ *  - SyncEm: quando a linha foi editada e por quem ("2027-01-01T12:00:00.000Z#001#srv"); a edição mais recente vence.
+ *  - SyncSeq: quando o servidor gravou a linha (ms); os aparelhos pedem "o que mudou desde".
+ */
+const SYNC_COLS = ' SyncEm:t SyncSeq:n';
 
 /** { tabela: [{name, type}] } */
 const SCHEMA_COLS = Object.keys(SCHEMA).reduce((acc, t) => {
-  acc[t] = SCHEMA[t].split(/\s+/).map(c => {
+  acc[t] = (SCHEMA[t] + SYNC_COLS).split(/\s+/).map(c => {
     const [name, type] = c.split(':');
     return { name, type: type || 't' };
   });

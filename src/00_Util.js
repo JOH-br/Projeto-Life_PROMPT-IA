@@ -33,6 +33,12 @@ const U = {
     return String(n).padStart(2, '0');
   },
 
+  /** Carimbo de edição para a sincronização: ISO em UTC + contador + origem. Compara como texto. */
+  carimbo(origem) {
+    U._ck = ((U._ck || 0) + 1) % 1000;
+    return new Date().toISOString() + '#' + String(U._ck).padStart(3, '0') + '#' + (origem || 'x');
+  },
+
   /** Date (local) → 'yyyy-mm-dd' */
   iso(d) {
     return d.getFullYear() + '-' + U.pad(d.getMonth() + 1) + '-' + U.pad(d.getDate());

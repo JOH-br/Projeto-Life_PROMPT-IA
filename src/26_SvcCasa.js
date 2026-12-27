@@ -262,7 +262,13 @@ Object.assign(Svc, {
     const hoje = Db.today(), pag = Math.max(0, U.num(p.PaginaAtual));
     const upd = { PaginaAtual: pag, AtualizadoEm: hoje, Status: l.Status === 'quero' ? 'lendo' : l.Status, Inicio: l.Inicio || hoje };
     if (U.num(l.Paginas) && pag >= U.num(l.Paginas)) Object.assign(upd, { Status: 'lido', Fim: hoje, PaginaAtual: U.num(l.Paginas) });
-    return Db.update('LIVROS', l.ID, upd);
+    const out = Db.update('LIVROS', l.ID, upd);
+    // leu hoje: marca o hábito de leitura (se existir um hábito "ler"/"leitura")
+    if (pag > U.num(l.PaginaAtual)) {
+      const h = Db.all('HAB_Habitos').find(x => /\b(ler|leitura|livros?)\b/.test(U.fold(x.Nome)));
+      if (h) { Svc.marcarHabito({ ID: h.ID, Data: hoje, feito: true }); out.habito = h.Nome; }
+    }
+    return out;
   },
   excluirLivro(p) {
     const l = Db.all('LIVROS').find(x => x.ID === p.ID);

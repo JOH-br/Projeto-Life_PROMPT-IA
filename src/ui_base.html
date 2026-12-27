@@ -59,14 +59,53 @@ function chamarServidor(acao, payload) {
     const done = res => {
       fim();
       const r = typeof res === 'string' ? JSON.parse(res) : res;
+      // navegador sem login: pede o código do e-mail e repete o pedido
+      if (!r.ok && r.auth && !window.LifeLocal) return entrarNavegador().then(() => chamarServidor(acao, payload)).then(resolve, reject);
       if (r.ok) resolve({ data: r.data, s: typeof res === 'string' ? JSON.stringify(r.data) : null }); else reject(new Error(r.erro));
     };
     if (window.google && google.script && google.script.run) {
-      google.script.run.withSuccessHandler(done).withFailureHandler(e => { fim(); reject(e); }).api(acao, JSON.stringify(payload || {}));
+      google.script.run.withSuccessHandler(done).withFailureHandler(e => { fim(); reject(e); }).api(acao, JSON.stringify(payload || {}), tokenNavegador());
     } else if (window.LifeLocal) {
-      setTimeout(() => { try { done(window.LifeLocal.call(acao, payload || {})); } catch (e) { fim(); reject(e); } }, 40);
+      // preview: resposta na hora · app no PC/celular: promessa do núcleo (Web Worker)
+      setTimeout(() => { Promise.resolve().then(() => window.LifeLocal.call(acao, payload || {})).then(done, e => { fim(); reject(e); }); }, window.LifeLocal.app ? 0 : 40);
     } else { fim(); reject(new Error('Sem backend')); }
   });
+}
+
+/* ── login do navegador (o web app é público para os aparelhos chegarem nele; os dados exigem token) ── */
+const TOKEN_LS = 'life-token';
+function tokenNavegador() { try { return localStorage.getItem(TOKEN_LS) || ''; } catch (e) { return ''; } }
+function entrarWeb_(acao, p) {
+  return new Promise((ok, erro) => google.script.run.withSuccessHandler(t => { const r = JSON.parse(t); if (r.ok) ok(r.data); else erro(new Error(r.erro)); })
+    .withFailureHandler(erro).entrarWeb(acao, JSON.stringify(p || {})));
+}
+function entrarNavegador() {
+  if (entrarNavegador.p) return entrarNavegador.p;
+  if (typeof fecharSplash === 'function') fecharSplash();
+  entrarNavegador.p = new Promise(ok => {
+    const bg = document.createElement('div');
+    bg.className = 'modal-bg';
+    bg.innerHTML = `<div class="modal"><h2 style="margin:0 0 6px">Entrar no Life</h2><p class="muted small">Por segurança, cada navegador ou aparelho entra uma vez com um código enviado ao e-mail do dono do app.</p>
+      <div class="row wrap" style="gap:8px;margin:12px 0"><button class="btn pri" data-enviar>Enviar código para o meu e-mail</button></div>
+      <form class="row wrap" data-form style="gap:8px" hidden><input class="inp" name="c" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="Código de 6 dígitos" style="flex:1;min-width:160px"><button class="btn pri">Entrar</button></form>
+      <p class="small" data-msg></p></div>`;
+    document.body.appendChild(bg);
+    const msg = t => { bg.querySelector('[data-msg]').textContent = t; };
+    bg.querySelector('[data-enviar]').addEventListener('click', async ev => {
+      const b = ev.currentTarget; b.classList.add('is-loading');
+      try { const r = await entrarWeb_('auth.codigo', { nome: 'este navegador' }); msg('Código enviado para ' + r.para + '. Vale 10 minutos.'); bg.querySelector('[data-form]').hidden = false; bg.querySelector('[name=c]').focus(); b.textContent = 'Enviar outro código'; }
+      catch (e) { msg(e.message); } finally { b.classList.remove('is-loading'); }
+    });
+    bg.querySelector('[data-form]').addEventListener('submit', async ev => {
+      ev.preventDefault();
+      try {
+        const r = await entrarWeb_('auth.parear', { codigo: ev.target.elements.c.value, nome: 'Navegador', tipo: 'web', aparelho: 'web' + Date.now().toString(36) });
+        try { localStorage.setItem(TOKEN_LS, r.token); } catch (e) { /* sem localStorage */ }
+        bg.remove(); entrarNavegador.p = null; ok();
+      } catch (e) { msg(e.message); }
+    });
+  });
+  return entrarNavegador.p;
 }
 
 function call(acao, payload) {
@@ -477,7 +516,7 @@ async function lancarTexto(texto) {
 }
 
 function demoBanner() {
-  if (!window.LifeLocal) return '';
+  if (!window.LifeLocal || window.LifeLocal.app) return '';
   return LifeLocal.reais
     ? `<div class="demo"><span>Preview local: ${window.LIFE_CONTAS_REAIS ? 'ponto, salário, contas e dívidas são os seus dados das planilhas; carteira, metas, hábitos e ideias são exemplos.' : 'ponto e salário são os seus dados da planilha; contas, carteira, metas, hábitos e ideias são exemplos.'} Cotações e notícias gravadas em ${esc(LifeLocal.gravadoEm || '')}.</span><button class="btn sm" onclick="LifeLocal.reset();limparCache();render()">Recomeçar</button></div>`
     : `<div class="demo"><span>Modo preview local — dados de exemplo guardados só neste navegador.</span><button class="btn sm" onclick="LifeLocal.reset();limparCache();render()">Recomeçar exemplo</button></div>`;

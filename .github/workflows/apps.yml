@@ -1,0 +1,121 @@
+# Gera o Life para Windows (.exe) e Android (.apk) a cada mudança no app, e publica numa release.
+# Grátis (repositório público). O APK é assinado com a chave guardada nos segredos do repositório
+# (ANDROID_KEYSTORE em base64 e ANDROID_KEY_PASS): a mesma chave sempre, para o celular aceitar a atualização.
+name: apps
+
+on:
+  push:
+    branches: [main]
+    paths: ['src/**', 'app/**', 'dev/build-app.js', 'dev/db-memory.js', 'dev/net-memory.js', '.github/workflows/apps.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apps
+  cancel-in-progress: true
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm test
+
+  windows:
+    needs: testes
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with: { workspaces: app/src-tauri }
+      - name: Versão
+        shell: bash
+        run: node -e "const f='app/src-tauri/tauri.conf.json',j=require('./'+f);j.version='0.1.${{ github.run_number }}';require('fs').writeFileSync(f,JSON.stringify(j,null,2))"
+      - run: node dev/build-app.js
+      - working-directory: app
+        run: npm install --no-audit --no-fund
+      - working-directory: app
+        run: npx tauri icon icone/icone.png
+      - working-directory: app
+        run: npx tauri build
+      - name: Juntar arquivos
+        shell: bash
+        run: |
+          mkdir saida
+          cp app/src-tauri/target/release/bundle/nsis/*.exe "saida/Life-instalador-windows.exe"
+          cp app/src-tauri/target/release/life.exe "saida/Life-portatil-windows.exe"
+      - uses: actions/upload-artifact@v4
+        with: { name: life-windows, path: saida/* }
+
+  android:
+    needs: testes
+    runs-on: ubuntu-latest
+    env:
+      NDK_VERSION: 27.2.12479018
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: android-actions/setup-android@v3
+      - name: NDK e ferramentas
+        run: |
+          sdkmanager "ndk;$NDK_VERSION" "platforms;android-34" "build-tools;34.0.0" > /dev/null
+          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: aarch64-linux-android }
+      - uses: swatinem/rust-cache@v2
+        with: { workspaces: app/src-tauri }
+      - name: Versão
+        run: node -e "const f='app/src-tauri/tauri.conf.json',j=require('./'+f);j.version='0.1.${{ github.run_number }}';require('fs').writeFileSync(f,JSON.stringify(j,null,2))"
+      - run: node dev/build-app.js
+      - working-directory: app
+        run: npm install --no-audit --no-fund
+      - working-directory: app
+        run: npx tauri android init --ci
+      - working-directory: app
+        run: npx tauri icon icone/icone.png
+      - working-directory: app
+        run: npx tauri android build --apk --target aarch64
+      - name: Assinar
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          APK=$(find app/src-tauri/gen/android/app/build/outputs/apk -name '*release*.apk' | head -1)
+          echo "APK gerado: $APK"
+          if [ -z "$ANDROID_KEYSTORE" ]; then echo "::error::Falta o segredo ANDROID_KEYSTORE"; exit 1; fi
+          echo "$ANDROID_KEYSTORE" | base64 -d > "$RUNNER_TEMP/life.p12"
+          BT="$ANDROID_HOME/build-tools/34.0.0"
+          mkdir saida
+          "$BT/zipalign" -p -f 4 "$APK" "$RUNNER_TEMP/alinhado.apk"
+          "$BT/apksigner" sign --ks "$RUNNER_TEMP/life.p12" --ks-type PKCS12 --ks-pass env:ANDROID_KEY_PASS --ks-key-alias life --out saida/Life-android.apk "$RUNNER_TEMP/alinhado.apk"
+          "$BT/apksigner" verify saida/Life-android.apk
+          rm -f "$RUNNER_TEMP/life.p12"
+      - uses: actions/upload-artifact@v4
+        with: { name: life-android, path: saida/Life-android.apk }
+
+  publicar:
+    needs: [windows, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: saida, merge-multiple: true }
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: app-0.1.${{ github.run_number }}
+          name: Life 0.1.${{ github.run_number }}
+          make_latest: true
+          body: |
+            **Celular (Android):** baixe `Life-android.apk` no celular e abra (permita instalar de fontes desconhecidas). Para atualizar, instale o novo por cima: os dados ficam.
+            **PC (Windows):** `Life-instalador-windows.exe` instala (o Windows pode avisar "editor desconhecido": Mais informações → Executar assim mesmo). `Life-portatil-windows.exe` roda sem instalar.
+            O app começa vazio: conecte ao seu servidor em Sistema → Servidor & sincronização.
+          files: saida/*
