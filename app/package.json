@@ -3,6 +3,7 @@
   "private": true,
   "description": "Life no PC (Windows) e no celular (Android) — Tauri 2; a tela vem de dev/build-app.js",
   "scripts": {
+    "tauri": "tauri",
     "web": "node ../dev/build-app.js",
     "icones": "tauri icon icone/icone.png",
     "exe": "npm run web && tauri build",
