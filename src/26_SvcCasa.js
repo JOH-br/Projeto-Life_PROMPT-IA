@@ -386,7 +386,7 @@ Object.assign(Svc, {
   roteiroViagem(p) {
     const v = Db.all('VIAGENS').find(x => x.ID === p.ID);
     if (!v) throw new Error('Viagem não encontrada.');
-    if (typeof Ai === 'undefined' || !Ai.chave || !Ai.chave()) throw new Error('Ligue a IA (GEMINI_API_KEY) para eu escrever o roteiro.');
+    if (typeof Ai === 'undefined' || !Ai.chave || !Ai.chave()) throw new Error('Ligue a IA: adicione a sua chave GEMINI_API_KEY em Configurações do projeto → Propriedades do script, para eu escrever o roteiro.');
     const dias = v.Ida && v.Volta ? U.diffDays(v.Ida, v.Volta) + 1 : 2;
     const prev = (() => { try { const pr = Svc.previsao(v.Params); return pr ? pr.filter(d => d.data >= v.Ida && d.data <= (v.Volta || v.Ida)) : null; } catch (e) { return null; } })();
     const texto = Ai.chamar('Você é um planejador de viagens econômico e prático. Responda em português do Brasil, em Markdown curto: um roteiro dia a dia (manhã/tarde/noite), dicas de economia e o que não esquecer. Sem inventar preços exatos.',

@@ -237,7 +237,7 @@ const Planos = {
     // 4. Tempo
     const livres = U.num(fin.horasLivresSemana) || 20;
     if (horas > 0) add('Tempo', horas <= livres * 0.3 ? 10 : horas <= livres * 0.6 ? 7 : horas <= livres ? 4 : 1,
-      horas + 'h por semana de ~' + livres + 'h livres (você trabalha à noite: descanso conta).');
+      horas + 'h por semana de ~' + livres + 'h livres (descanso também conta).');
     else add('Tempo', 6, 'Quantas horas por semana isso pede? Sem isso não dá para saber se cabe na rotina.');
     // 5. Risco (palavras de alerta)
     const riscos = [];

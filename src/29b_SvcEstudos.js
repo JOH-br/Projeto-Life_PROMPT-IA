@@ -108,7 +108,7 @@ Object.assign(Svc, {
   lerNotas(p) {
     const disciplinas = Db.all('EST_Disciplinas').filter(d => d.Status !== 'concluida');
     const temIa = typeof Ai !== 'undefined' && Ai.chave && Ai.chave();
-    if (p.arquivo && !temIa) throw new Error('Para ler PDF ou print, ligue a IA (GEMINI_API_KEY). Sem ela, cole o texto do boletim.');
+    if (p.arquivo && !temIa) throw new Error('Para ler PDF ou print, ligue a IA: adicione a sua chave GEMINI_API_KEY em Configurações do projeto → Propriedades do script. Sem ela, cole o texto do boletim.');
     if (temIa && (p.arquivo || p.texto)) {
       const sistema = 'Você extrai notas de boletins e e-mails acadêmicos. Responda APENAS um JSON: {"notas":[{"disciplina":"nome como aparece","avaliacao":"AV1, Prova 2, Trabalho…","nota":7.5,"max":10,"peso":null}]}. Ignore médias finais calculadas e frequência. Use ponto decimal. Disciplinas conhecidas: ' + disciplinas.map(d => d.Nome).join('; ');
       const txt = Ai.chamar(sistema, p.texto || 'Leia as notas deste arquivo.', 1500, p.arquivo ? { mime: p.arquivo.mime, dados: p.arquivo.dados } : null);
@@ -281,7 +281,7 @@ Object.assign(Svc, {
 
   /** IA: o que revisar e como, a partir das notas, entregas e do plano da semana. */
   estudosIa() {
-    if (typeof Ai === 'undefined' || !Ai.chave || !Ai.chave()) throw new Error('Ligue a IA (GEMINI_API_KEY) para receber sugestões escritas. As prioridades acima já valem sem ela.');
+    if (typeof Ai === 'undefined' || !Ai.chave || !Ai.chave()) throw new Error('Ligue a IA: adicione a sua chave GEMINI_API_KEY em Configurações do projeto → Propriedades do script, para receber sugestões escritas. As prioridades acima já valem sem ela.');
     const e = Svc.estudos({ plano: false });
     const ctx = {
       hoje: e.hoje,
@@ -290,7 +290,7 @@ Object.assign(Svc, {
       cursos: e.cursos.filter(c => c.Status !== 'concluido').map(c => c.Nome + ' ' + c.pct + '%' + (c.Prazo ? ' até ' + c.Prazo : '')),
       flashcardsHoje: e.cartoes.hoje, focoSemanaMin: e.foco.semanaMin
     };
-    const texto = Ai.chamar('Você é um tutor de estudos prático para um estudante que trabalha no turno da noite. Em português do Brasil e em Markdown curto: 1) o que revisar primeiro e por quê (no máximo 4 itens), 2) como estudar cada um em blocos de 50 minutos (técnicas concretas: questões, resumo ativo, flashcards), 3) um alerta se houver risco de reprovação por nota ou falta. Não invente notas nem datas.',
+    const texto = Ai.chamar('Você é um tutor de estudos prático para um estudante que trabalha. Considere o turno e o sono que vêm nos dados. Em português do Brasil e em Markdown curto: 1) o que revisar primeiro e por quê (no máximo 4 itens), 2) como estudar cada um em blocos de 50 minutos (técnicas concretas: questões, resumo ativo, flashcards), 3) um alerta se houver risco de reprovação por nota ou falta. Não invente notas nem datas.',
       JSON.stringify(ctx), 900);
     return { texto };
   }

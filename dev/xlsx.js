@@ -78,7 +78,7 @@ function serialToIso(n) {
   const d = new Date(Date.UTC(1899, 11, 30) + Math.round(Number(n)) * 86400000);
   return d.toISOString().slice(0, 10);
 }
-/** Fração de dia → minutos (0,3298611 → 475). */
+/** Fração de dia → minutos (0,3333333 → 480). */
 const fracToMin = f => Math.round(Number(f) * 1440);
 
 module.exports = { readXlsx, serialToIso, fracToMin };

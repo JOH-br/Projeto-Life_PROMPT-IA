@@ -245,7 +245,7 @@ Object.assign(Svc, {
       positivos: sent.itens.filter(i => i.sentimento > 0.2).slice(0, 3).map(i => i.titulo),
       riscos: sent.itens.filter(i => i.sentimento < -0.2).slice(0, 3).map(i => i.titulo)
     };
-    if (!noticias.length || typeof Ai === 'undefined' || !Ai.chave || !Ai.chave()) return Object.assign(regras, { aviso: typeof Ai === 'undefined' || !Ai.chave || !Ai.chave() ? 'Com a IA ligada (GEMINI_API_KEY), vem um resumo escrito das notícias.' : '' });
+    if (!noticias.length || typeof Ai === 'undefined' || !Ai.chave || !Ai.chave()) return Object.assign(regras, { aviso: typeof Ai === 'undefined' || !Ai.chave || !Ai.chave() ? 'Com a IA ligada (sua chave GEMINI_API_KEY em Configurações do projeto → Propriedades do script), vem um resumo escrito das notícias.' : '' });
     const cache = Kv.get('noticiasIa:' + info.ticker);
     if (cache) return cache;
     try {

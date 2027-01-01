@@ -142,7 +142,7 @@ const Finance = {
   },
 
   // ── Dívidas ──────────────────────────────────────────────
-  /** "Entrada: R$59,90+12xR$52,40" | "24xR$187,35" → { entrada, parcelas, parcela } */
+  /** "Entrada: R$50,00+12xR$40,00" | "24xR$150,00" → { entrada, parcelas, parcela } */
   lerProposta(txt) {
     const t = String(txt || '').replace(/\s/g, '').toLowerCase();
     const num = s => U.num(String(s).replace(/r\$/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.'));

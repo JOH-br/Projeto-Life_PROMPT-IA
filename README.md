@@ -22,7 +22,7 @@ Projeto pessoal feito com **engenharia de prompt**: o código foi escrito em par
 - **Fixas, assinaturas e parcelamentos** que geram as contas dos próximos meses (“4/10 pagas · falta R$ X”).
 - Receitas previstas × recebidas, gastos do dia a dia, divisão por categoria.
 - **Saldo agora**: informe uma vez; o app desconta pagamentos e gastos e soma o que recebe.
-- **Dívidas** (aba do Financeiro), com valor original, valor com juros, proposta à vista e parcelada (dá para colar “Entrada: R$59,90+12xR$52,40”). Para cada uma:
+- **Dívidas** (aba do Financeiro), com valor original, valor com juros, proposta à vista e parcelada (dá para colar “Entrada: R$50,00+12xR$40,00”). Para cada uma:
   - os juros escondidos no parcelado, comparados com o CDI (decide entre à vista e parcelado);
   - a economia à vista;
   - a parcela como % da sobra mensal;
@@ -168,7 +168,7 @@ Liga em **Investimentos → Rotina diária** ou em **Módulos**.
 | CDI, Selic, meta Selic, IPCA | Banco Central (SGS: séries 12, 11, 432, 433) |
 | Notícias | Google Notícias (RSS) |
 | Clima e cidades (look do dia, viagens) | Open-Meteo (previsão e geocodificação) |
-| IA (opcional) | Gemini, com `GEMINI_API_KEY` nas propriedades do script |
+| IA (opcional) | Gemini, com a **sua** `GEMINI_API_KEY` nas propriedades do script (não existe chave padrão) |
 
 As respostas ficam em cache (CacheService) para não repetir chamadas.
 
@@ -307,7 +307,7 @@ Testes que usam dados reais ficam em arquivos `*.local.test.js`, que o Git ignor
 
    A função cria a pasta `Life` e a planilha `DB_Life`. Se ela já existe, só acrescenta as abas novas.
 3. **Implantar → Nova implantação → App da Web** (executar como você, acesso **Qualquer pessoa**, para os apps do PC e do celular chegarem nele). Os dados continuam protegidos: cada navegador ou aparelho entra uma vez com um código de 6 dígitos enviado ao seu e-mail, e as funções de manutenção (`setupLife`, `resetarDadosLife`) só rodam pelo editor. Salve o link na tela inicial do celular.
-4. (Opcional) Em **Configurações do projeto → Propriedades do script**, adicione `GEMINI_API_KEY` para ligar a IA.
+4. (Opcional) **Configure a sua chave de IA**: cada pessoa usa a **própria** chave do Gemini (Google AI Studio). Em **Configurações do projeto → Propriedades do script**, crie `GEMINI_API_KEY` com a sua chave. Sem ela a IA fica desligada e o app usa as dicas automáticas. A chave **nunca** vai para o código nem para o repositório: ela fica só nas propriedades do seu projeto.
 5. No app, em **Investimentos → Rotina diária → Ligar**, escolha o horário e se quer o e-mail.
 6. (Opcional) **Assistente → Resumo da manhã**: ligue, escolha a hora e se vai por e-mail e/ou Telegram.
 7. (Opcional) **Assistente → Telegram**: crie um bot no @BotFather, cole o token e mande `/start CÓDIGO` para o bot. O token fica nas propriedades do script; um gatilho busca as mensagens a cada 1–30 min (o app é só seu, então não há webhook).

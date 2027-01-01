@@ -3,7 +3,8 @@
  *
  * Responde perguntas em linguagem natural e dá feedback de ideias usando um resumo dos seus dados.
  * Configuração (Projeto → Configurações → Propriedades do script):
- *   GEMINI_API_KEY   chave do Google AI Studio (obrigatória para ligar a IA)
+ *   GEMINI_API_KEY   a SUA chave do Google AI Studio (obrigatória para ligar a IA). Cada pessoa usa a própria;
+ *                    não há chave padrão e a chave nunca vai para o código nem para o repositório.
  *   GEMINI_MODEL     opcional. Sem ele, tenta os modelos de AI_MODELOS em ordem; se o Google aposentar um modelo,
  *                    segue para o próximo (e para o que a própria mensagem de erro sugerir) e guarda o que
  *                    funcionou em GEMINI_MODEL_OK.
@@ -59,7 +60,7 @@ const Ai = {
     if (!Ai.chave()) {
       return {
         modo: 'regras',
-        resposta: 'A IA ainda não está ligada (falta GEMINI_API_KEY nas propriedades do script). Enquanto isso, o que os seus dados dizem:\n\n' +
+        resposta: 'A IA ainda não está ligada: adicione a sua chave GEMINI_API_KEY em Configurações do projeto → Propriedades do script. Enquanto isso, o que os seus dados dizem:\n\n' +
           painel.insights.map(i => '• ' + i.titulo + ' — ' + i.texto).join('\n')
       };
     }
@@ -76,7 +77,7 @@ const Ai = {
     const lista = Svc.ideias();
     const ideia = lista.ideias.find(i => i.ID === id);
     if (!ideia) throw new Error('Ideia não encontrada.');
-    if (!Ai.chave()) throw new Error('Ligue a IA (GEMINI_API_KEY) para receber o feedback escrito. A avaliação por critérios já está na tela.');
+    if (!Ai.chave()) throw new Error('Ligue a IA para o feedback escrito: adicione a sua chave GEMINI_API_KEY em Configurações do projeto → Propriedades do script. A avaliação por critérios já está na tela.');
     const cap = lista.capacidade;
     const texto = Ai.chamar(
       'Você é um mentor franco e prático. Avalie a ideia do usuário em português do Brasil, com números quando der. ' +

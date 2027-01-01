@@ -236,7 +236,7 @@ function novaDivida(id) {
     { name: 'Entrada', label: 'Parcelado: entrada', type: 'money', value: d.Entrada ? brlInput(d.Entrada) : '' },
     { name: 'Parcelas', label: 'Parcelado: nº de parcelas', type: 'number', value: d.Parcelas || '' },
     { name: 'ValorParcela', label: 'Parcelado: valor da parcela', type: 'money', value: d.ValorParcela ? brlInput(d.ValorParcela) : '' },
-    { name: 'Proposta', label: 'ou cole a proposta', ph: 'Entrada: R$59,90+12xR$52,40', help: 'Se preencher, substitui os três campos do parcelado.' },
+    { name: 'Proposta', label: 'ou cole a proposta', ph: 'Entrada: R$50,00+12xR$40,00', help: 'Se preencher, substitui os três campos do parcelado.' },
     { name: 'Obs', label: 'Observação', value: d.Obs || '' }
   ], async fd => { await run('dividas.salvar', Object.assign({ ID: d.ID, Status: d.Status }, fd), 'Dívida salva'); render(); }, '', { wide: true });
 }
